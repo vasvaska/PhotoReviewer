@@ -1,0 +1,57 @@
+/* A persistent timeline and a compact, resizable map leave space for media. */
+.review-workspace .media-workspace{display:flex;flex-direction:row;grid-template-rows:none;min-height:0;min-width:0}
+.media-workspace>.timeline{height:100%;min-height:0}
+.media-panes{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:hidden;--map-height:160px}
+.media-panes>.map-stage{height:var(--map-height);min-height:0;flex:none;overflow:hidden;transition:height 160ms ease}
+.media-panes>.map-stage>.map-panel{min-height:0}
+.media-panes>.gallery-panel{flex:1;min-height:0;overflow:hidden}
+.map-divider{display:flex;align-items:center;justify-content:center;flex:none;min-height:11px;height:11px;width:100%;padding:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:#f2f5ef;cursor:ns-resize;touch-action:none}
+.map-divider:hover{background:#e3eade}
+.map-divider>span{display:block;width:45px;height:3px;border-radius:3px;background:#99ab98}
+.location-picking,.location-picking .leaflet-interactive,.location-picking .leaflet-marker-icon{cursor:crosshair}
+.resizing-map,.resizing-map *{cursor:ns-resize!important;user-select:none!important}
+.resizing-map .map-stage{transition:none}
+.grid-focused .media-panes>.map-stage{height:0;visibility:hidden}
+.grid-focused .map-divider{display:none}
+.grid-only .media-panes>.map-stage,.grid-only .map-divider{display:none}
+.map-only .media-panes>.map-stage{height:auto;flex:1;min-height:0;visibility:visible}
+.map-only .media-panes>.gallery-panel,.map-only .map-divider{display:none}
+.map-only .map-panel{display:block}
+.photos{overflow-anchor:none}
+.gallery-toolbar .pin-map{font-size:12px}
+.gallery-toolbar #toggleMediaDetails,.gallery-toolbar #showMap{font-size:12px}
+.gallery-toolbar .spacer{min-width:0}
+.gallery-toolbar{column-gap:6px;row-gap:5px}
+.compact-map .map-search{top:7px;left:8px;max-width:290px}
+.compact-map .map-actions{top:7px;right:8px}
+.compact-map .map-actions button{font-size:11px;min-height:29px;padding:4px 7px}
+.compact-map .map-modes{left:49px;bottom:22px;gap:4px}
+.compact-map .map-modes button{font-size:11px;min-height:27px;padding:4px 6px}
+.compact-map .map-detail{bottom:22px;right:8px;padding:1px}
+.compact-map .map-detail span{display:none}
+.compact-map .map-detail button{min-height:26px;padding:3px 6px}
+.compact-map .leaflet-control-zoom{margin-top:51px!important;margin-left:8px!important}
+.compact-map .leaflet-control-zoom a{width:27px;height:26px;line-height:26px;font-size:18px}
+.compact-map .leaflet-control-scale{display:none}
+.compact-map .map-empty{top:52%;font-size:11px;padding:4px 8px}
+.map-only .map-empty{top:45%}
+/* Filenames always wrap; full technical metadata remains available on demand. */
+.review-workspace:not(.media-details) .photos{grid-template-columns:repeat(auto-fill,minmax(min(180px,100%),1fr));gap:10px;padding:9px}
+.review-workspace:not(.media-details) .photo-card .card-preview img,.review-workspace:not(.media-details) .photo-card .thumb-fallback{height:96px}
+.review-workspace:not(.media-details) .photo-card .photo-info{padding:7px 8px 8px;gap:4px}
+.review-workspace:not(.media-details) .photo-card .photo-name{font-size:12px;line-height:1.35}
+.review-workspace:not(.media-details) .photo-card .photo-date{font-size:11px;line-height:1.4;font-weight:400}
+.review-workspace:not(.media-details) .photo-card .photo-compact-extra,.review-workspace:not(.media-details) .photo-card .photo-place,.review-workspace:not(.media-details) .photo-card .photo-folder,.review-workspace:not(.media-details) .photo-card .photo-specifications,.review-workspace:not(.media-details) .photo-card .photo-encoding,.review-workspace:not(.media-details) .photo-card .photo-gps,.review-workspace:not(.media-details) .photo-card .photo-camera,.review-workspace:not(.media-details) .photo-card .photo-note{display:none}
+.review-workspace.media-details .photo-compact-date{display:none}
+.review-workspace:not(.media-details) .photo-full-date{display:none}
+.review-workspace:not(.media-details) .photo-statuses{position:absolute;top:60px;left:7px;right:7px;padding:0;pointer-events:none;margin:0;max-width:calc(100% - 14px)}
+.review-workspace:not(.media-details) .photo-statuses .badge{font-size:10px;padding:2px 4px;background:#fffffff0;color:#31503b}
+.review-workspace:not(.media-details) .photo-statuses:empty{display:none}
+.review-workspace:not(.media-details) .photo-card .video-marker{top:7px;left:39px;bottom:auto;font-size:0;padding:3px 5px}
+.review-workspace:not(.media-details) .photo-card .video-marker:before{content:'▶';font-size:12px}
+.scope-bar{padding-top:7px;padding-bottom:4px}
+.queue-bar{padding-bottom:4px;min-height:34px}
+@media(min-width:761px){.map-stage .leaflet-control-attribution{white-space:normal}.media-panes>.gallery-panel{display:flex}.grid-only .media-workspace>.timeline{display:flex}}
+@media(max-width:1100px) and (min-width:761px){.compact-map .map-search{max-width:200px;width:calc(100% - 215px)}.gallery-toolbar .toolbar-label{font-size:10px}.gallery-toolbar{gap:4px}.gallery-toolbar button{font-size:11px!important}}
+@media(max-width:760px){.review-workspace .media-workspace{display:flex;flex-direction:row}.media-panes>.map-stage{height:auto;flex:1;min-height:0}.media-panes>.gallery-panel{display:none}.map-divider,.pin-map{display:none!important}.grid-only .media-workspace>.timeline{display:none}.grid-only .media-panes>.gallery-panel{display:flex;flex:1}.grid-only .media-panes>.map-stage{display:none}.map-only .media-panes>.map-stage{display:flex}.view-switch #mapFocusView{display:none}.view-switch #mapView{font-size:0}.view-switch #mapView:after{content:'Map';font-size:12px}.review-workspace:not(.media-details) .photos{grid-template-columns:repeat(auto-fill,minmax(min(145px,100%),1fr));padding:8px;gap:8px}.review-workspace:not(.media-details) .photo-card .card-preview img{height:100px}.review-workspace:not(.media-details) .photo-statuses{top:76px}.gallery-toolbar #showMap{display:none}.gallery-toolbar{row-gap:6px}.timeline{min-height:0}}
+@media(prefers-reduced-motion:reduce){.media-panes>.map-stage{transition:none}}

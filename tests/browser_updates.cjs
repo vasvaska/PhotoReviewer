@@ -1,0 +1,202 @@
+// Real UI acceptance on generated media, isolated Chrome, and mocked internet map tiles.
+const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path');
+const {spawn}=require('node:child_process');const {setTimeout:delay}=require('node:timers/promises');
+
+(async()=>{
+  const root=path.resolve(__dirname,'..'),output=path.join(root,'demo/qa');await fs.mkdir(output,{recursive:true});
+  const server=spawn(process.argv[2]||'python',['tools/updates_demo_server.py'],{cwd:root,windowsHide:true,stdio:['ignore','pipe','pipe']});
+  let serverText='',serverErrors='',chrome,ws,failTiles=false,tileRequests=0;
+  const errors=[],blocked=[];
+  server.stdout.on('data',d=>serverText+=d);server.stderr.on('data',d=>serverErrors+=d);
+  try{
+    for(let i=0;i<600&&!serverText.includes('\n');i++){if(server.exitCode!==null)throw Error(serverErrors);await delay(100);}
+    const fixture=JSON.parse(serverText.split('\n')[0]),base=fixture.url;
+    const profile=await fs.mkdtemp(path.join(root,'test-work/chrome-updates-'));
+    chrome=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--remote-debugging-port=0','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check','--disable-background-networking','about:blank'],{stdio:'ignore',windowsHide:true});
+    let port;for(let i=0;i<100;i++){try{port=(await fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];break;}catch{await delay(100);}}
+    assert.ok(port,'Isolated Chrome did not start');
+    const targets=await(await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    ws=new WebSocket(targets.find(t=>t.type==='page').webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
+    let seq=0;const pendingCalls=new Map();
+    const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pendingCalls.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});
+    const tile='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/2S8AAAAASUVORK5CYII=';
+    ws.onmessage=event=>{
+      const value=JSON.parse(event.data);
+      if(value.id){const task=pendingCalls.get(value.id);pendingCalls.delete(value.id);value.error?task.reject(Error(JSON.stringify(value.error))):task.resolve(value.result);}
+      else if(value.method==='Runtime.exceptionThrown')errors.push(value.params.exceptionDetails.exception?.description||value.params.exceptionDetails.text);
+      else if(value.method==='Fetch.requestPaused'){
+        const p=value.params,isTile=/^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png/.test(p.request.url);
+        let method,params;
+        if(isTile){tileRequests++;method=failTiles?'Fetch.failRequest':'Fetch.fulfillRequest';params=failTiles?{requestId:p.requestId,errorReason:'InternetDisconnected'}:{requestId:p.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'image/png'},{name:'Cache-Control',value:'max-age=3600'}],body:tile};}
+        else if(p.request.url.startsWith(base)){method='Fetch.continueRequest';params={requestId:p.requestId};}
+        else{blocked.push(p.request.url);method='Fetch.failRequest';params={requestId:p.requestId,errorReason:'BlockedByClient'};}
+        call(method,params).catch(e=>errors.push(e.message));
+      }
+    };
+    const evaluate=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
+    const wait=async(expression,attempts=300)=>{for(let i=0;i<attempts;i++){if(await evaluate(`(()=>{try{return Boolean(${expression})}catch{return false}})()`))return;await delay(100);}throw Error('Timed out: '+expression+'\n'+await evaluate('document.body.innerText')+'\n'+errors.join('\n')+'\n'+serverErrors);};
+    const waitSelector=selector=>wait('document.querySelector('+JSON.stringify(selector)+')');
+    const click=async id=>{await wait('!pending');await evaluate(`document.getElementById(${JSON.stringify(id)}).click()`);await wait('!pending');};
+    const clickSelector=async selector=>{await wait('!pending');await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);await wait('!pending');};
+    const screenshot=async name=>{const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(output,name+'.png'),Buffer.from(shot.data,'base64'));};
+    const reset=async()=>{await evaluate('selected.clear();q.filters={queue:"all"};q.context=false;q.offset=0;syncControls();action(()=>loadWorkspace())');await wait('!pending');};
+    await call('Runtime.enable');await call('Page.enable');await call('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});
+    await call('Emulation.setDeviceMetricsOverride',{width:1600,height:1100,deviceScaleFactor:1,mobile:false});
+    await call('Page.navigate',{url:base});await wait('state && !pending');
+    await evaluate(`document.getElementById('source').value=${JSON.stringify(fixture.source)};document.getElementById('name').value='Timeline review';document.getElementById('projectFolder').value=${JSON.stringify(fixture.project)};document.getElementById('create').requestSubmit()`);
+    await wait('state?.job?.state==="completed" && result && !pending',600);await reset();
+    assert.equal(await evaluate('result.total'),fixture.total);
+    await waitSelector('#timeline [data-year="unknown"]');
+    await screenshot('updates-initial-desktop');
+    const timelineGeometry=await evaluate('(()=>{const t=document.getElementById("timeline").getBoundingClientRect(),m=document.getElementById("map").getBoundingClientRect();return {timeline:{x:t.x,right:t.right,width:t.width,height:t.height},map:{x:m.x,y:m.y,width:m.width,height:m.height}}})()');
+    assert.ok(timelineGeometry.timeline.width>0&&timelineGeometry.timeline.right<=timelineGeometry.map.x+2&&timelineGeometry.timeline.height>150,'Timeline is vertical to the left of the map: '+JSON.stringify(timelineGeometry));
+    assert.equal(await evaluate('document.getElementById("media").closest("#filterPopover")===null && document.getElementById("media").getBoundingClientRect().width>0'),true,'Media selector is outside filters');
+    await wait('document.getElementById("mapStreets").getAttribute("aria-pressed")==="true"');
+    for(let i=0;i<100&&!tileRequests;i++)await delay(100);assert.ok(tileRequests>0,'Online street tiles are requested');
+    await click('mapOffline');assert.equal(await evaluate('document.getElementById("mapOffline").getAttribute("aria-pressed")'), 'true');
+    await evaluate('map.setView([40.7,-74],12);true');await wait('!pending');
+    failTiles=true;await click('mapStreets');await wait('document.getElementById("mapOffline").getAttribute("aria-pressed")==="true"');
+    failTiles=false;await click('fitScope');
+    await clickSelector('#timeline [data-year="unknown"]');await wait('result.total===1 && !pending');
+    assert.equal(await evaluate('result.items.every(p=>!p.values.date)'),true,'Unknown year is a real dated-state filter');
+    assert.equal(await evaluate('document.querySelector("[data-clear-filter=year]")===null && document.getElementById("activeFilters").hidden'),true,'Timeline selection does not add a redundant year chip');
+    await clickSelector('#timeline [data-year="all"]');await wait('result.total===65 && !pending');
+    // A slow request must not swallow the user's next year or block local views.
+    await evaluate(`window.__originalApi=api;window.__heldQuery=false;api=async(route,body)=>{if(route==='/api/query'&&!window.__heldQuery){window.__heldQuery=true;await new Promise(resolve=>window.__releaseQuery=resolve);}return window.__originalApi(route,body);};document.querySelector('#timeline [data-year="2020"]').click()`);
+    await wait('window.__heldQuery && pending');
+    await evaluate(`document.querySelector('#timeline [data-year="2021"]').click();document.querySelector('#timeline [data-year="unknown"]').click();document.getElementById('media').value='photo';document.getElementById('media').dispatchEvent(new Event('change'));document.getElementById('gridView').click()`);
+    assert.equal(await evaluate('view'), 'grid', 'View switching remains immediate during a query');
+    assert.equal(await evaluate('document.querySelector("#timeline [data-year=unknown]").getAttribute("aria-pressed")'), 'true', 'Latest year highlights immediately');
+    await evaluate('window.__releaseQuery()');await wait('!pending && !queuedNavigation && q.filters.year==="unknown" && q.filters.media==="photo" && result.total===1');
+    await evaluate('api=window.__originalApi');
+    assert.equal(await evaluate('document.querySelector("[data-clear-filter=year]")===null'),true);
+    await evaluate(`document.getElementById('media').value='';document.getElementById('media').dispatchEvent(new Event('change'))`);await wait('!pending && q.filters.media===""');
+    await clickSelector('#timeline [data-year="all"]');await wait('result.total===65 && !pending');
+    await click('mapView');
+    await evaluate('document.getElementById("media").value="video";document.getElementById("media").dispatchEvent(new Event("change"))');await wait('result.total===1 && !pending');
+    assert.equal(await evaluate('result.items[0].media_type'), 'video');assert.ok(await evaluate('Number(result.items[0].duration)>0'),'Video duration is exposed');
+    await reset();
+    await evaluate('document.getElementById("pageSize").value="48";document.getElementById("pageSize").dispatchEvent(new Event("change"))');await wait('result.items.length===48 && !pending');
+    assert.equal(await evaluate('(()=>{const n=document.querySelector(".photo-name");return getComputedStyle(n).textOverflow!=="ellipsis"&&n.scrollHeight<=n.clientHeight+1})()'),true,'Long filenames wrap without clipping');
+    await click('toggleMediaDetails');assert.ok(await evaluate('document.getElementById("photos").innerText.includes("Test Camera")'),'Camera metadata is available in the detailed grid');await click('toggleMediaDetails');
+    await screenshot('updates-grid-timeline-desktop');
+    // Range selection starts on page one and reaches an item on page two.
+    const anchor=await evaluate('result.items[0].id');
+    await clickSelector(`[data-select="${anchor}"]`);await click('next');
+    await evaluate('document.querySelector(`[data-select="${result.items[2].id}"]`).dispatchEvent(new MouseEvent("click",{bubbles:true,shiftKey:true}))');
+    await wait('selected.size===51 && !pending');
+    await click('clearSelection');
+    await evaluate('document.querySelector(`[data-select="${result.items[0].id}"]`).click()');await wait('selected.size===1 && !pending');
+    await evaluate('document.querySelector(`[data-open="${result.items[2].id}"]`).dispatchEvent(new MouseEvent("click",{bubbles:true,shiftKey:true}))');
+    await wait('selected.size===3 && !pending');assert.equal(await evaluate('active'),null,'Shift thumbnail click selects instead of opening details');
+    await click('clearSelection');await click('previous');
+    // The day checkbox selects the entire day, including items beyond the current page.
+    await waitSelector('[data-select-day="2020-06-15"]');
+    await clickSelector('[data-select-day="2020-06-15"]');await wait('selected.size===54 && !pending');
+    await click('clearSelection');
+    await evaluate('document.getElementById("pageSize").value="192";document.getElementById("pageSize").dispatchEvent(new Event("change"))');await wait('result.items.length===65 && !pending');
+    assert.ok(await evaluate('document.querySelectorAll(".photo-card").length===65'));
+    await evaluate('document.getElementById("gap").value="6";document.getElementById("gap").dispatchEvent(new Event("change"))');await wait('!pending');
+    assert.ok(await evaluate('document.querySelectorAll("[data-select-period]").length>=3'),'Separated time periods are shown');
+    await clickSelector('[data-select-period]');await wait('selected.size===54 && !pending');await click('clearSelection');
+    // Save an edit, then cancel just that item from the final review.
+    const editId=await evaluate('result.items.find(p=>p.media_type==="photo"&&p.values.date).id');
+    await evaluate(`action(()=>openItem(${JSON.stringify(editId)}))`);await wait('active && !pending');
+    await evaluate('document.getElementById("edit-city").value="Review cancellation test";document.getElementById("edit-city").dispatchEvent(new Event("input",{bubbles:true}));document.getElementById("editForm").requestSubmit()');await wait('active.values.city==="Review cancellation test" && !pending');
+    await click('closeInspector');await click('reviewChanges');
+    await wait('document.getElementById("confirmDialog").open');
+    await screenshot('updates-review-desktop');
+    await clickSelector(`[data-cancel-change="${editId}"][data-cancel-kind="metadata"]`);
+    await wait(`!preview.plans.some(p=>p.kind==="write"&&p.id===${JSON.stringify(editId)}) && !pending`);
+    await evaluate('document.getElementById("confirmDialog").close()');
+    // Arbitrary removal stages a move; per-item cancellation retains the file.
+    const removeId=await evaluate('result.items.find(p=>p.media_type==="photo"&&p.id!=='+JSON.stringify(editId)+').id');
+    await evaluate(`document.querySelector('[data-select="${removeId}"]').click()`);await wait('selected.size===1 && !pending');
+    await click('removeSelected');await wait('!pending && result.total===64');
+    assert.equal(await evaluate('document.querySelector("dialog[open]")===null'),true,'Queueing removal needs no confirmation');
+    assert.equal(await evaluate(`document.querySelector('[data-id="${removeId}"]')===null && selected.size===0`),true,'Queued media disappears and is deselected');
+    await click('undoRemoval');await wait('!pending && result.total===65');
+    assert.equal(await evaluate(`!!document.querySelector('[data-id="${removeId}"]')`),true,'Undo brings the item back');
+    await clickSelector(`[data-remove-item="${removeId}"]`);await wait('!pending && result.total===64');
+    await click('showContext');await wait('!pending');
+    assert.equal(await evaluate(`document.querySelector('[data-id="${removeId}"]')===null`),true,'Context does not reintroduce queued removals');
+    await clickSelector('[data-queue="removals"]');await wait('!pending && result.total===1');
+    assert.equal(await evaluate('result.items[0].id'),removeId);
+    await screenshot('updates-removal-queue');
+    await click('selectAll');assert.equal(await evaluate('document.getElementById("removeSelected").textContent'),'Undo removal');
+    await click('removeSelected');await wait('!pending && result.total===0');
+    await clickSelector('[data-queue="all"]');await wait('!pending && result.total===65');await click('showContext');
+    await clickSelector(`[data-remove-item="${removeId}"]`);await wait('!pending && result.total===64');
+    await click('reviewChanges');await wait('document.getElementById("confirmDialog").open');
+    assert.equal(await evaluate(`preview.plans.some(p=>p.kind==='remove'&&p.id===${JSON.stringify(removeId)})`),true);
+    await screenshot('updates-removal-review-desktop');
+    await clickSelector(`[data-cancel-change="${removeId}"][data-cancel-kind="remove"]`);
+    await wait(`!preview.plans.some(p=>p.id===${JSON.stringify(removeId)}&&p.kind==='remove') && !pending`);
+    await evaluate('document.getElementById("confirmDialog").close()');
+    assert.equal(await evaluate(`!!document.querySelector('[data-id="${removeId}"]')`),true,'Per-item review cancellation returns the image to the grid');
+    // Stage once more, confirm the move, and restore through Recovery.
+    await clickSelector(`[data-remove-item="${removeId}"]`);await wait('!pending && result.total===64');
+    await click('reviewChanges');await wait('document.getElementById("confirmDialog").open');await click('confirmWrite');
+    await wait('state.operation?.job?.state==="completed" && state.operation.job.moved===1 && !pending');
+    assert.equal(await evaluate('state.operation.job.failed.length'),0);
+    await click('recoveryButton');await wait('document.querySelector("[data-restore]")');await clickSelector(`[data-restore="${removeId}"]`);await wait('!document.querySelector("[data-restore]") && !pending');
+    await evaluate('document.getElementById("recoveryDialog").close()');
+    // One click stages only GPS for the photo/video selection. Holds open details.
+    await reset();await click('mapView');
+    const locationTargets=await evaluate(`(async()=>{const photo=result.items.find(p=>p.media_type==='photo');const video=(await api('/api/query',{filters:{queue:'all',media:'video'}})).items[0];selected.clear();for(const p of [photo,video])selected.set(p.id,p);renderSelection();renderGallery();return [photo.id,video.id];})()`);
+    const beforeLocation=await evaluate(`itemsFor(${JSON.stringify(locationTargets)})`);
+    const mapPoint=async()=>{await delay(200);return evaluate(`(()=>{const r=document.getElementById('map').getBoundingClientRect();const x=Math.round(r.left+r.width*.62),y=Math.round(r.top+r.height*.61),p=map.mouseEventToLatLng({clientX:x,clientY:y});return {x,y,lat:p.lat,lng:((p.lng+180)%360+360)%360-180};})()`);};
+    const press=async(point,hold=0)=>{await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x,y:point.y});await call('Input.dispatchMouseEvent',{type:'mousePressed',x:point.x,y:point.y,button:'left',buttons:1,clickCount:1});if(hold)await delay(hold);await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x,y:point.y,button:'left',buttons:0,clickCount:1});};
+    await click('setLocation');assert.equal(await evaluate('view'),'map','Set location keeps the split view');
+    assert.ok(await evaluate('document.getElementById("galleryPanel").getBoundingClientRect().height>0'),'Media stays visible while choosing location');
+    const placed=await mapPoint();await press(placed);await wait('mode==="" && !pending && !queuedNavigation');
+    assert.equal(await evaluate('document.getElementById("batchDialog").open'),false,'A short click does not open details');
+    const afterLocation=await evaluate(`itemsFor(${JSON.stringify(locationTargets)})`);
+    assert.ok(await evaluate('pickPin && map.hasLayer(pickPin) && document.querySelector(".chosen-location span").textContent==="＋"'),'Chosen location stays visible as a distinctive crosshair');
+    await screenshot('updates-chosen-location');
+    for(const p of afterLocation){assert.ok(Math.abs(Number(p.values.latitude)-placed.lat)<1e-7,'Latitude at click: '+JSON.stringify({placed,values:p.values,version:p.version}));assert.ok(Math.abs(Number(p.values.longitude)-placed.lng)<1e-7);const before=beforeLocation.find(b=>b.id===p.id);for(const key of ['date','time','city','country','note'])assert.equal(p.values[key],before.values[key],key+' is preserved');assert.equal(p.thumbnail_key,before.thumbnail_key,'A map click stages edits without writing the source file');}
+    await click('setLocation');const held=await mapPoint();await press(held,700);await wait('document.getElementById("batchDialog").open && !pending');
+    assert.equal(await evaluate('view'),'map');
+    assert.equal(await evaluate('batch.length'),2);
+    assert.ok(Math.abs(Number(await evaluate('document.getElementById("batch-latitude").value'))-held.lat)<1e-7);
+    assert.equal(await evaluate('document.querySelector("[data-batch-mode=latitude]").value'),'set');
+    assert.equal(await evaluate('document.querySelector("[data-batch-mode=city]").value'),'keep');
+    await screenshot('updates-location-details');
+    await evaluate('document.getElementById("batchDialog").close()');
+    assert.deepEqual((await evaluate(`itemsFor(${JSON.stringify(locationTargets)})`)).map(p=>p.version),afterLocation.map(p=>p.version),'Cancelling hold details does not stage another click');
+    // Dragging cancels the hold and still pans; controls do not place coordinates.
+    await click('setLocation');const drag=await mapPoint();
+    await call('Input.dispatchMouseEvent',{type:'mousePressed',x:drag.x,y:drag.y,button:'left',buttons:1,clickCount:1});
+    await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:drag.x+20,y:drag.y+6,buttons:1});
+    await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:drag.x+45,y:drag.y+12,buttons:1});await delay(650);
+    await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:drag.x+45,y:drag.y+12,button:'left',buttons:0,clickCount:1});
+    await wait('!pending');assert.equal(await evaluate('mode'),'location');assert.equal(await evaluate('document.getElementById("batchDialog").open'),false);
+    await clickSelector('.leaflet-control-zoom-in');await wait('!pending');assert.equal(await evaluate('mode'),'location','Zoom controls do not place a location');
+    assert.deepEqual((await evaluate(`itemsFor(${JSON.stringify(locationTargets)})`)).map(p=>p.version),afterLocation.map(p=>p.version));
+    await click('cancelMode');await click('gridView');await click('setLocation');assert.equal(await evaluate('view'),'map','Grid switches to the split when a map is needed');
+    await click('cancelMode');
+    // Keyboard users can open details without holding a pointer.
+    await click('setLocation');await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,modifiers:8});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,modifiers:8});
+    await wait('document.getElementById("batchDialog").open && !pending');await evaluate('document.getElementById("batchDialog").close()');
+    // With no selection, the active item is the target; a touch hold opens details.
+    await click('clearSelection');await evaluate(`document.querySelector('[data-open="${locationTargets[0]}"]').click()`);await wait('active && !pending');
+    assert.equal(await evaluate('document.getElementById("setLocation").disabled'),false,'Opening a single item immediately enables location picking');
+    await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
+    await click('setLocation');const touch=await mapPoint();
+    assert.equal(await evaluate('mode'),'location','Touch hold starts in location mode');
+    await evaluate(`window.__touchEvents=[];for(const type of ['pointerdown','pointerup','pointercancel','pointerleave','contextmenu'])document.addEventListener(type,e=>{if(window.__touchEvents.length<20)window.__touchEvents.push({type,id:e.pointerId,button:e.button,target:e.target.id||e.target.className,mode})},true)`);
+    await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:touch.x,y:touch.y,id:1}]});await delay(700);
+    await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    try{await wait('document.getElementById("batchDialog").open && !pending',80);}catch(error){throw new Error(error.message+'\nTouch events: '+JSON.stringify(await evaluate('({events:window.__touchEvents,mode,pending,focused:document.activeElement.id})')));}
+    assert.equal(await evaluate('batch.length'),1);assert.equal(await evaluate('batch[0].id'),locationTargets[0]);
+    await evaluate('document.getElementById("batchDialog").close()');await click('closeInspector');
+    await evaluate(`action(async()=>{for(const p of await itemsFor(${JSON.stringify(locationTargets)}))await api('/api/changes/cancel',{id:p.id,version:p.version,kind:'metadata'});await loadWorkspace();})`);await wait('!pending');
+    await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await delay(300);
+    assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true,'Mobile has no horizontal overflow');
+    await click('gridView');await screenshot('updates-grid-mobile');
+    assert.deepEqual(errors,[],'No JavaScript exceptions');assert.deepEqual(blocked,[],'No unexpected external requests');
+    const report={passed:true,tileRequests,checks:['online street tiles','offline fallback','left vertical timeline','unknown year','no redundant year chip','latest queued year selection','immediate view switch during query','direct media selector','long filename wrapping','camera and duration metadata','larger pages','cross-page Shift checkbox selection','Shift thumbnail selection','whole-day selection','time-gap grouping and period selection','per-item metadata cancellation','one-click removal without confirmation','hidden removals with context','removal toast undo','dedicated removal queue and bulk undo','arbitrary staged removal','per-item removal cancellation','confirmed removal and restore','single-click GPS staging for photos and videos','split view retained while choosing location','hold details without trailing click','drag and zoom do not stage coordinates','keyboard location details','active-item touch hold','mobile layout'],project:fixture.project,screenshots:output};
+    await fs.writeFile(path.join(output,'browser-updates-results.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
+    await call('Browser.close');
+  }finally{ws?.close();if(chrome?.exitCode===null)chrome.kill();if(server.exitCode===null)server.kill();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

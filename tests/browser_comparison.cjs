@@ -1,0 +1,128 @@
+// Isolated Chrome + generated library; no user's browser or source media.
+const assert=require('node:assert/strict'), fs=require('node:fs/promises'),path=require('node:path');
+const {spawn}=require('node:child_process');const {setTimeout:delay}=require('node:timers/promises');
+(async()=>{
+  const root=path.resolve(__dirname,'..'),output=path.join(root,'demo/qa');await fs.mkdir(output,{recursive:true});
+  const server=spawn(process.argv[2]||'python',['tools/comparison_demo_server.py'],{cwd:root,windowsHide:true,stdio:['ignore','pipe','pipe']});
+  let serverText='',serverErrors='';server.stdout.on('data',d=>serverText+=d);server.stderr.on('data',d=>serverErrors+=d);
+  let chrome,ws;
+  const errors=[],blocked=[],mediaRequests=[];
+  try{
+    for(let i=0;i<200&&!serverText.includes('\n');i++){if(server.exitCode!==null)throw Error(serverErrors);await delay(100);}
+    const fixture=JSON.parse(serverText.split('\n')[0]),base=fixture.url;
+    const profile=await fs.mkdtemp(path.join(root,'test-work/chrome-'));
+    chrome=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--remote-debugging-port=0','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check','--disable-background-networking','about:blank'],{stdio:'ignore',windowsHide:true});
+    let port;for(let i=0;i<100;i++){try{port=(await fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];break;}catch{await delay(100);}}
+    assert.ok(port,'Chrome did not start');
+    const targets=await(await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    ws=new WebSocket(targets.find(t=>t.type==='page').webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
+    let seq=0;const pending=new Map();
+    const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});
+    ws.onmessage=event=>{const value=JSON.parse(event.data);if(value.id){const task=pending.get(value.id);pending.delete(value.id);value.error?task.reject(Error(JSON.stringify(value.error))):task.resolve(value.result);}else if(value.method==='Runtime.exceptionThrown'){errors.push(value.params.exceptionDetails.exception?.description||value.params.exceptionDetails.text);}else if(value.method==='Fetch.requestPaused'){const p=value.params,allowed=p.request.url.startsWith(base);if(p.request.url.includes('/api/media?'))mediaRequests.push(p.request.url);if(!allowed)blocked.push(p.request.url);call(allowed?'Fetch.continueRequest':'Fetch.failRequest',allowed?{requestId:p.requestId}:{requestId:p.requestId,errorReason:'BlockedByClient'}).catch(e=>errors.push(e.message));}};
+    const evaluate=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
+    const wait=async expression=>{for(let i=0;i<200;i++){try{if(await evaluate(`(()=>{try{return Boolean(${expression})}catch{return false}})()`))return;}catch(error){if(!/Inspected target navigated or closed|Execution context was destroyed|Cannot find context/.test(error.message))throw error;}await delay(100);}throw Error('Timed out: '+expression+'\n'+await evaluate('document.body.innerText')+'\n'+errors.join('\n')+'\n'+serverErrors);};
+    const click=async id=>{await wait('!pending');await evaluate(`document.getElementById(${JSON.stringify(id)}).click()`);await wait('!pending');};
+    const screenshot=async name=>{const s=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(output,name+'.png'),Buffer.from(s.data,'base64'));};
+    await call('Runtime.enable');await call('Page.enable');await call('Page.addScriptToEvaluateOnNewDocument',{source:"localStorage.setItem('map-detail','offline');"});await call('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+    await call('Page.navigate',{url:base});await wait('state && !pending');await screenshot('chooser-desktop');
+    await wait('state?.project && result?.total===4 && !pending');
+    async function mouseClick(point,count=1,modifiers=0){await call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:count,modifiers});await call('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:count,modifiers});}
+    async function doubleClickPhoto(selector){const point=await evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await mouseClick(point);await delay(80);await mouseClick(point,2);}
+    async function closePreview(){await mouseClick({x:2,y:2});await wait('!document.getElementById("mediaDialog").open');}
+    await doubleClickPhoto('[data-open="A-large"] .card-preview');await wait('document.getElementById("mediaDialog").open && document.getElementById("fullImage").naturalWidth===2400 && !pending');
+    await delay(300);assert.equal(await evaluate('!!active'),false,'Double-click never opens a delayed inspector');
+    const fullPoint=await evaluate('(()=>{const r=document.getElementById("fullImage").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');
+    await mouseClick(fullPoint);assert.equal(await evaluate('document.getElementById("mediaDialog").open'),true,'Photo clicks keep the preview open');
+    await call('Input.dispatchMouseEvent',{type:'mouseWheel',...fullPoint,deltaX:0,deltaY:-120});await wait('largePreviewView.snapshot().views[0].zoom>1');
+    await call('Input.dispatchMouseEvent',{type:'mousePressed',...fullPoint,button:'left',clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:2,y:2,buttons:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:2,y:2,button:'left'});
+    assert.equal(await evaluate('document.getElementById("mediaDialog").open'),true,'Dragging out of a photo does not dismiss it');
+    await screenshot('grid-double-click-preview');await closePreview();
+    const singlePoint=await evaluate(`(()=>{const r=document.querySelector('[data-open="A-large"] .card-preview').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    await mouseClick(singlePoint);await wait('active?.id==="A-large" && !pending');
+    await evaluate('document.getElementById("edit-city").value="Unsaved preview draft";document.getElementById("edit-city").dispatchEvent(new Event("input",{bubbles:true}))');
+    await doubleClickPhoto('[data-open="B-small"] .card-preview');await wait('document.getElementById("mediaDialog").open && document.getElementById("fullImage").naturalWidth===1200 && !pending');
+    const innerBackground=await evaluate('(()=>{const r=document.getElementById("imageViewport").getBoundingClientRect();return {x:r.x+2,y:r.y+r.height/2}})()');
+    await mouseClick(innerBackground);await wait('!document.getElementById("mediaDialog").open');await delay(300);
+    assert.equal(await evaluate('active.id'),'A-large');assert.equal(await evaluate('dirty'),true);assert.equal(await evaluate('document.getElementById("edit-city").value'),'Unsaved preview draft');
+    assert.equal(await evaluate('document.getElementById("leaveDialog").open'),false,'Viewing another photo preserves drafts without a discard prompt');
+    await click('discard');await click('closeInspector');
+    await evaluate(`document.querySelector('[data-select="A-large"]').click()`);await wait('selected.size===1 && !pending');
+    const shiftPoint=await evaluate(`(()=>{const r=document.querySelector('[data-open="B-small"] .card-preview').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    await mouseClick(shiftPoint,1,8);await wait('selected.size===2 && !pending');assert.equal(await evaluate('document.getElementById("mediaDialog").open'),false);
+    await click('clearSelection');
+    const originals=await Promise.all((await fs.readdir(fixture.source)).map(async name=>[name,await fs.readFile(path.join(fixture.source,name))]));
+    await evaluate('action(()=>compare(result.items))');await wait('document.getElementById("compareDialog").open && !pending && [...document.querySelectorAll("#compareItems .compare-preview")].every(n=>n.classList.contains("loaded"))');
+    assert.equal(await evaluate('document.querySelectorAll(".compare-item").length'),2);
+    assert.equal(await evaluate('document.querySelector(".compare-image").naturalWidth'),2400,'Comparison loads full-size media, not 640px thumbnails');
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".compare-metadata")).display'),'none');
+    const paneHeight=await evaluate('document.querySelector("#compareItems .compare-preview").clientHeight');assert.ok(paneHeight>600,'Images occupy most of the window: '+paneHeight);
+    assert.equal(await evaluate('document.getElementById("compareRail").hidden'),false);
+    await screenshot('comparison-photo-first-desktop');
+    const comparisonBeforeExpand=await evaluate('({source:comparison.source,targets:[...comparison.targets],view:comparisonView.snapshot()})');
+    await doubleClickPhoto('#compareItems .compare-preview');await wait('document.getElementById("mediaDialog").open && document.getElementById("fullImage").naturalWidth===2400');
+    await closePreview();assert.equal(await evaluate('document.getElementById("compareDialog").open'),true);
+    assert.deepEqual(await evaluate('({source:comparison.source,targets:[...comparison.targets],view:comparisonView.snapshot()})'),comparisonBeforeExpand,'Expanding preserves comparison and choices');
+
+    const hover=await evaluate('(()=>{const r=document.querySelector("#compareItems .compare-preview").getBoundingClientRect();return {x:r.x+r.width*.7,y:r.y+r.height/2}})()');
+    await call('Input.dispatchMouseEvent',{type:'mouseWheel',...hover,deltaX:0,deltaY:-120});await wait('comparisonView.snapshot().views[0].zoom>1');
+    const wheelLinked=await evaluate('comparisonView.snapshot()');assert.equal(wheelLinked.views[0].zoom,wheelLinked.views[1].zoom);assert.ok(wheelLinked.views[0].x>.5,'Wheel zoom follows the pointer');
+    assert.equal(await evaluate('document.getElementById("compareDialog").scrollTop'),0,'Wheel zoom does not scroll the popup');
+    await call('Input.dispatchMouseEvent',{type:'mouseWheel',...hover,deltaX:0,deltaY:120});await wait('comparisonView.snapshot().views[0].zoom<1.001');
+    await click('compareActual');
+    await call('Input.dispatchMouseEvent',{type:'mouseWheel',...hover,deltaX:0,deltaY:120});await wait('comparisonView.snapshot().views[0].zoom<1');
+    await call('Input.dispatchMouseEvent',{type:'mouseWheel',...hover,deltaX:0,deltaY:-120});await wait('comparisonView.snapshot().views[0].zoom>.999');
+    await click('compareActual');
+    assert.equal(await evaluate('document.querySelector(".compare-image").getBoundingClientRect().width'),2400,'100% means actual image pixels');
+    const rect=await evaluate('(()=>{const r=document.querySelector("#compareItems .compare-preview").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');
+    await call('Input.dispatchMouseEvent',{type:'mousePressed',x:rect.x,y:rect.y,button:'left',clickCount:1});
+    await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:rect.x-100,y:rect.y-65,button:'left',buttons:1});
+    await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:rect.x-100,y:rect.y-65,button:'left'});
+    const linked=await evaluate('comparisonView.snapshot()');assert.ok(linked.views[0].x>.5);assert.equal(linked.views[0].x,linked.views[1].x);assert.equal(linked.views[0].y,linked.views[1].y);
+    await click('compareZoomIn');assert.equal(await evaluate('comparisonView.snapshot().views[0].zoom'),1.5);
+    await screenshot('comparison-linked-detail');
+    await click('compareLinked');
+    const rightHover=await evaluate('(()=>{const r=document.querySelectorAll("#compareItems .compare-preview")[1].getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');
+    const leftZoom=await evaluate('comparisonView.snapshot().views[0].zoom');
+    await call('Input.dispatchMouseEvent',{type:'mouseWheel',...rightHover,deltaX:0,deltaY:-120});await wait('comparisonView.snapshot().views[1].zoom>'+leftZoom);
+    assert.equal(await evaluate('comparisonView.snapshot().views[0].zoom'),leftZoom,'Unlinked wheel zoom changes only the hovered image');
+    const independent=await evaluate('comparisonView.snapshot().views[1]');
+    await evaluate('document.querySelector("#compareItems .compare-preview").focus();document.querySelector("#compareItems .compare-preview").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}))');
+    assert.deepEqual(await evaluate('comparisonView.snapshot().views[1]'),independent,'Unlinked view keeps the other image still');
+    await click('compareLinked');await click('compareFit');
+    await click('compareBlink');assert.equal(await evaluate('document.getElementById("compareDialog").classList.contains("is-blink")'),true);
+    const blinkWidth=await evaluate('document.querySelector("#compareItems .compare-preview").clientWidth');assert.ok(blinkWidth>1300);
+    await click('compareSwap');assert.equal(await evaluate('document.getElementById("compareDialog").dataset.blink'),'1');
+    await evaluate('document.querySelectorAll("#compareItems .compare-preview")[1].focus();document.querySelectorAll("#compareItems .compare-preview")[1].dispatchEvent(new KeyboardEvent("keydown",{code:"Space",bubbles:true}))');
+    assert.equal(await evaluate('document.getElementById("compareDialog").dataset.blink'),'0');
+    await screenshot('comparison-ab-desktop');await click('compareSideBySide');
+    await evaluate(`document.querySelector('[data-compare-target="B-small"]').click()`);
+    assert.equal(await evaluate('comparison.targets.has("B-small")'),false);
+    const referenceLoads=mediaRequests.filter(url=>url.includes('id=A-large')).length;
+    await click('compareNext');await wait('comparison.candidate==="C-portrait" && document.querySelectorAll("#compareItems .compare-preview")[1].classList.contains("loaded")');
+    assert.equal(await evaluate('comparison.targets.has("B-small")'),false,'Browsing preserves unchecked targets');
+    assert.equal(mediaRequests.filter(url=>url.includes('id=A-large')).length,referenceLoads,'Browsing keeps the full-size reference loaded');
+    await evaluate(`document.querySelector('input[name=comparisonSource][value="C-portrait"]').click()`);
+    await wait('comparison.source==="C-portrait"');assert.equal(await evaluate('comparison.targets.has("B-small")'),false,'Choosing a keeper preserves other choices');
+    assert.equal(await evaluate('comparison.targets.has("C-portrait")'),false);assert.equal(await evaluate('comparison.targets.has("A-large")'),true);
+    await evaluate('chooseComparisonCandidate("D-fallback")');await wait('document.querySelectorAll("#compareItems .compare-preview")[1].classList.contains("loaded") && document.querySelectorAll(".compare-image")[1].dataset.fallback==="true"');
+    assert.equal(await evaluate('document.querySelectorAll(".compare-load-status")[1].textContent'),'Preview only');
+    await evaluate('document.querySelectorAll("#compareItems .compare-preview")[1].focus();document.querySelectorAll("#compareItems .compare-preview")[1].dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))');
+    await wait('document.getElementById("mediaDialog").open && document.getElementById("imageStatus").textContent==="Preview only"');await closePreview();
+
+    await click('compareDetails');assert.equal(await evaluate('getComputedStyle(document.querySelector(".compare-metadata")).display'),'grid');await click('compareDetails');
+    await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await delay(200);
+    assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
+    assert.ok(await evaluate('[...document.querySelectorAll("#compareItems .compare-preview")].every(n=>n.clientHeight>140)'));
+    await screenshot('comparison-photo-first-mobile');await click('compareBlink');await screenshot('comparison-ab-mobile');
+    await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});await click('compareDetails');await click('copyDate');
+    await wait('document.getElementById("batchDialog").open && !pending');assert.equal(await evaluate('batch.length'),2,'Copy targets include offscreen choices');
+    await evaluate('document.getElementById("batchDialog").close()');await wait('comparisonView===null');
+    await evaluate('action(()=>compare(result.items))');await wait('document.getElementById("compareDialog").open && !pending');
+    await mouseClick({x:2,y:2});await wait('!document.getElementById("compareDialog").open');
+    for(const [name,bytes] of originals)assert.deepEqual(await fs.readFile(path.join(fixture.source,name)),bytes,'Comparing never modifies media');
+    assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);
+    const report={passed:true,checks:['full-size photo sources','real grid double-click expands without delayed inspector','outside click closes without click-through','clicking blank space inside the preview frame closes it','photo clicks and outward drags stay open','expanded photo retains wheel zoom and pan','single-click details and Shift selection remain','expanded preview preserves unsaved annotation','double-click comparison expansion preserves choices','keyboard expansion and labelled format fallback','outside click dismisses comparison','photo-dominant panes','metadata hidden until requested','pixel-accurate 100%','linked drag and zoom','pointer-centered wheel zoom in both directions','wheel zoom below 100%','unlinked wheel zoom affects hovered image only','independent inspection','A/B and Space switching','portrait and landscape comparisons','candidate navigation preserves targets','reference photo stays loaded while browsing','keeper choice preserves unchecked copies','unsupported format fallback is labelled','mobile comparison and A/B','copy details retains offscreen targets','source files unchanged','no JavaScript exceptions'],screenshots:output};
+    await fs.writeFile(path.join(output,'comparison-browser-results.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
+    await call('Browser.close');
+  }finally{ws?.close();if(chrome?.exitCode===null)chrome.kill();if(server.exitCode===null)server.kill();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

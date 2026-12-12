@@ -1,0 +1,1 @@
+Natural Earth public-domain world data. Bundled globally, not requested using photo coordinates. Source: https://github.com/nvkelso/natural-earth-vector ; terms: https://www.naturalearthdata.com/about/terms-of-use/

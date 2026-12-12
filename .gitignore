@@ -1,0 +1,25 @@
+__pycache__/
+*.pyc
+user-data/
+build/
+dist/
+.venv/
+
+demo/projects/
+demo/server.*
+Projects/
+development-backup-*/
+tools/build-deps/
+
+# Local evidence from the real photo library: kept on disk, never published.
+VALIDATION.json
+reference/
+development-backup-*
+
+# Generated test/demo output; keep only the folders the tests write into.
+demo/*
+!demo/qa/
+demo/qa/*
+!demo/qa/.gitkeep
+test-work/*
+!test-work/.gitkeep

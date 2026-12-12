@@ -1,0 +1,34 @@
+// Gallery logic checks without a browser; integration coverage lives in browser_updates.cjs.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const source=fs.readFileSync(path.join(__dirname,'../photoreview/web/app.js'),'utf8');
+const block=source.slice(source.indexOf('// Media grid:'),source.indexOf('function renderFilterChips()'));
+assert.ok(block.includes('function galleryPageLimit'));
+const elements=new Map(),requests=[];
+const element=id=>{if(!elements.has(id))elements.set(id,{innerHTML:'',textContent:'',scrollTop:0,clientWidth:1200,clientHeight:350,querySelectorAll:()=>[]});return elements.get(id);};
+const photo=(id,matching=true)=>({id,name:'A very long filename with complete metadata '+id+'.mp4',rel:'Trip/'+id+'.mp4',folder:'Trip',format:'MP4',width:1920,height:1080,size:2048000,media_type:'video',state:'present',matching,values:{date:'2020-06-15',time:'12:00:00',city:'Vienna',country:'Austria',latitude:'48.2',longitude:'16.3',note:''},duration:125,camera:'Camera Model',lens:'Lens Model',frame_rate:29.97,video_codec:'H264',audio_codec:'AAC',changes:{},reviewed:false,error:'',event_id:'event1',event_start:'2020-06-15T12:00:00',event_end:'2020-06-15T14:00:00',event_count:54,day:'2020-06-15'});
+const scope={state:{project:{id:'test'}},q:{scope:{folder:''},filters:{queue:'all'},context:false,sort:'date',offset:0,limit:48,page_size:'auto'},selected:new Map(),cache:new Map(),active:null,result:{items:[photo('a'),photo('b',false)],total:54,periods:{event1:{matching:53,selected:0}},day_counts:{'2020-06-15':{matching:53,selected:0}}},$:element,esc:value=>String(value??''),thumb:p=>'/thumb/'+p.id,coordinate:p=>p.values.latitude?[Number(p.values.latitude),Number(p.values.longitude)]:null,busy:()=>false,api:async(route,body)=>{requests.push({route,body});return {items:[photo('a'),photo('b'),photo('c')]};},loadWorkspace:async()=>{},console};
+scope.removalPendingIds=new Set();vm.createContext(scope);vm.runInContext(block,scope);
+(async()=>{
+  assert.equal(vm.runInContext('galleryPageLimit()',scope),48);
+  scope.q.page_size='384';assert.equal(vm.runInContext('galleryPageLimit()',scope),384);
+  scope.q.page_size='auto';scope.q.offset=0;
+  await vm.runInContext('selectGalleryItem("a",true)',scope);
+  scope.q.offset=48;await vm.runInContext('selectGalleryItem("c",true,true)',scope);
+  assert.equal(requests.at(-1).route,'/api/selection/range');assert.equal(requests.at(-1).body.anchor,'a');assert.equal(scope.selected.size,3);
+  scope.q.scope={folder:'Other'};const oldRequests=requests.length;
+  await vm.runInContext('selectGalleryItem("outside",true,true)',scope);
+  assert.equal(requests.length,oldRequests,'Changing scope resets the range anchor');
+  scope.q.filters={queue:'suggestions'};
+  await vm.runInContext('selectGalleryGroup({day:"2020-06-15"},true)',scope);
+  assert.equal(requests.at(-1).body.filters.queue,'suggestions');assert.equal(requests.at(-1).body.filters.day,'2020-06-15');
+  scope.q.filters={queue:'removals'};scope.selected.clear();
+  await vm.runInContext('selectGalleryGroup({day:"2020-06-15"},true)',scope);
+  assert.ok([...scope.selected.values()].every(p=>p.marked),'Off-page removal-queue selections retain their undo state');
+  vm.runInContext('renderGallery()',scope);
+  const html=element('photos').innerHTML;
+  assert.ok(html.includes('data-select-period='));assert.ok(html.includes('data-select-day="2020-06-15"'));
+  assert.ok(html.includes('A very long filename with complete metadata a.mp4'));
+  assert.ok(html.includes('2:05'));assert.ok(html.includes('1920 × 1080'));assert.ok(html.includes('29.97 fps'));assert.ok(html.includes('Camera Model'));
+  assert.ok(html.includes('data-remove-item="a"'));assert.ok(html.includes('context-badge'));
+  console.log('Gallery unit checks passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
