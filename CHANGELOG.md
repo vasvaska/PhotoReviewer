@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-12
+
 ### Added
 - The app version is shown in the startup console line, in `--version`, in
   `/api/state`, at the bottom of the application menu, and in
@@ -38,5 +40,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see `RECOVERY.md`). Comments and formatting were reconstructed. The
   baseline still reported its old internal version `0.1.0`.
 
-[Unreleased]: https://github.com/vasvaska/PhotoReviewer/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/vasvaska/PhotoReviewer/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/vasvaska/PhotoReviewer/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/vasvaska/PhotoReviewer/releases/tag/v1.0.0
