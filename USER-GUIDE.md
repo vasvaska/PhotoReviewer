@@ -155,8 +155,9 @@ its source albums are not imported or modified by development.
 Map search accepts cities, streets, addresses, landmarks, or decimal latitude and
 longitude. Press Enter or the search button, then choose a result to zoom to its
 pin. From the keyboard, use the arrow keys to highlight a result, press Enter once
-to select it, and press Enter again to go there. Search moves the map; use
-**Set location** to assign coordinates to media.
+to select it, and press Enter again to go there. The last five places you went to
+stay under the search box as quick jump-to buttons (saved with the project; **×**
+clears them). Search moves the map; use **Set location** to assign coordinates to media.
 Saved places, bundled cities, coordinates, and cached online results remain
 available without a working connection. Online lookups use
 [Photon](https://photon.komoot.io/) with OpenStreetMap data; submitted search text

@@ -71,6 +71,25 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(self.project.info()["settings"]["page_size"], 24)
         self.assertIn("Trips", self.project.info()["views"])
 
+    def test_recent_places_are_validated_and_survive_reopen(self):
+        recent = [{"name": "Stephansplatz, Wien", "latitude": 48.20849, "longitude": 16.37312, "zoom": 18},
+                  {"name": "Москва", "latitude": 55.75, "longitude": 37.62}]
+        self.project.save_preferences({"recent_places": recent})
+        folder = self.project.folder
+        self.project.close()
+        self.project = Project(folder)
+        self.assertEqual(self.project.info()["settings"]["recent_places"], recent)
+        for bad in ([{"name": "", "latitude": 1, "longitude": 1}],
+                    [{"name": "x", "latitude": 91, "longitude": 1}],
+                    [{"name": "x", "latitude": "1", "longitude": 1}],
+                    [{"name": "x", "latitude": True, "longitude": 1}],
+                    [{"name": "x", "latitude": 1, "longitude": 1, "zoom": 30}],
+                    [{"name": "x", "latitude": 1, "longitude": 1, "extra": 1}],
+                    [{"name": "x", "latitude": 1, "longitude": 1}] * 11):
+            with self.assertRaises(ValueError):
+                self.project.save_preferences({"recent_places": bad})
+        self.assertEqual(self.project.info()["settings"]["recent_places"], recent)
+
     def test_unambiguous_rename_retains_review(self):
         path = self.image()
         self.scan()
