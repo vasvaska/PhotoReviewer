@@ -259,7 +259,7 @@ async function selectGalleryGroup(filters,checked){
 }
 function renderFilterChips() {
   const labels={media:'Media',gps:'GPS',city:'Place',country:'Country',area:'Map area',group:'Duplicate group',queue:'Queue',year:'Year',day:'Day',period:'Period'};
-  const entries=Object.entries(q.filters).filter(([k,v])=>v&&(k!=='queue'||!['needs','suggestions','duplicates','all','removals'].includes(v))&&!['search','year','gps'].includes(k));
+  const entries=Object.entries(q.filters).filter(([k,v])=>v&&(k!=='queue'||!['needs','suggestions','duplicates','all','removals'].includes(v))&&!['search','year','gps','media'].includes(k));
   $('filterCount').textContent=entries.length||'';
   $('activeFilters').hidden=!entries.length;
   $('activeFilters').innerHTML=entries.map(([k,v])=>`<button data-clear-filter="${k}">${esc(labels[k]||k)}${['area','group','period'].includes(k)?'':': '+esc(v==='unknown'?'Unknown':v)} ×</button>`).join('');

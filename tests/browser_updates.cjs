@@ -74,7 +74,10 @@ const {spawn}=require('node:child_process');const {setTimeout:delay}=require('no
     await clickSelector('#timeline [data-year="all"]');await wait('result.total===65 && !pending');
     await click('mapView');
     await evaluate('document.getElementById("media").value="video";document.getElementById("media").dispatchEvent(new Event("change"))');await wait('result.total===1 && !pending');
-    assert.equal(await evaluate('result.items[0].media_type'), 'video');assert.ok(await evaluate('Number(result.items[0].duration)>0'),'Video duration is exposed');
+    assert.equal(await evaluate('result.items[0].media_type'), 'video');
+    assert.equal(await evaluate('document.getElementById("activeFilters").innerText.includes("Media")'),false,'Choosing a media type adds no filter chip');
+    assert.deepEqual(await evaluate('[...document.getElementById("media").options].map(o=>o.value)'),['','photo','video','animation','other'],'Media type choices sit in the filter row');
+    assert.equal(await evaluate('document.getElementById("media").closest(".scope-bar")!==null'),true);assert.ok(await evaluate('Number(result.items[0].duration)>0'),'Video duration is exposed');
     assert.equal(await evaluate(`(()=>{const m=document.querySelector('.photo-card .video-marker'),d=m?.querySelector('.video-duration'),preview=m?.closest('.card-preview').getBoundingClientRect(),box=m?.getBoundingClientRect(),name=m?.closest('.photo-card').querySelector('.photo-name').getBoundingClientRect();return Boolean(d&&/^\\d+:\\d{2}$/.test(d.textContent)&&getComputedStyle(d).display!=='none'&&parseFloat(getComputedStyle(m).fontSize)>=9&&box.bottom<=preview.bottom&&box.right<=preview.right&&box.bottom<=name.top&&box.width<preview.width/2)})()`),true,'Grid cards show a compact video duration inside the thumbnail corner');
     await reset();
     await evaluate('document.getElementById("pageSize").value="48";document.getElementById("pageSize").dispatchEvent(new Event("change"))');await wait('result.items.length===48 && !pending');

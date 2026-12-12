@@ -21,7 +21,10 @@ Online street tiles retain their original cartographic colors.
 The map and photos share a working scope: library, folder, and optional dates.
 Choose a year in the left timeline, or **All years** to clear it.
 **GPS / No GPS** in the filters row narrows by coordinates. Click the active
-toggle again to include both. Year and GPS choices do not create extra chip rows.
+toggle again to include both. The media type menu next to it shows **All media**,
+**Photos** (editable stills), **Videos**, **GIFs & animations**, or **Other formats**
+(RAW, HEIC/AVIF, BMP, MPO and other review-only files). Year, GPS, and media type
+choices do not create extra chip rows.
 Undated items are included by default. Search and filters operate within that scope.
 
 **Map + photos** starts with a small map and compact cards. Scroll down in the
