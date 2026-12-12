@@ -17,12 +17,13 @@ const {spawn}=require('node:child_process');const {setTimeout:delay}=require('no
     assert.ok(port,'Isolated Chrome did not start');
     const targets=await(await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     ws=new WebSocket(targets.find(t=>t.type==='page').webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
-    let seq=0;const pendingCalls=new Map();
+    let seq=0,dragData=null;const pendingCalls=new Map();
     const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pendingCalls.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});
     const tile='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/2S8AAAAASUVORK5CYII=';
     ws.onmessage=event=>{
       const value=JSON.parse(event.data);
       if(value.id){const task=pendingCalls.get(value.id);pendingCalls.delete(value.id);value.error?task.reject(Error(JSON.stringify(value.error))):task.resolve(value.result);}
+      else if(value.method==='Input.dragIntercepted')dragData=value.params.data;
       else if(value.method==='Runtime.exceptionThrown')errors.push(value.params.exceptionDetails.exception?.description||value.params.exceptionDetails.text);
       else if(value.method==='Fetch.requestPaused'){
         const p=value.params,isTile=/^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png/.test(p.request.url);
@@ -239,11 +240,42 @@ const {spawn}=require('node:child_process');const {setTimeout:delay}=require('no
     assert.deepEqual(copied.slice(1).map(v=>v.slice(0,2)),[copied[0].slice(0,2),copied[0].slice(0,2)],'Date and time were copied');
     assert.ok(await evaluate('document.getElementById("toast").textContent.includes("Copied to 2 files")'));
     await evaluate(`action(async()=>{for(const p of await itemsFor(${JSON.stringify(copyIds)}))if(p.version)await api('/api/changes/cancel',{id:p.id,version:p.version,kind:'metadata'}).catch(()=>{});selected.clear();await loadWorkspace();})`);await wait('!pending');
+    // Drag selected cards onto the map: a real browser drag, previewed in the batch editor before saving.
+    await reset();await click('mapView');await wait('view==="map" && !pending');
+    const dropIds=await evaluate(`(()=>{const ids=result.items.slice(0,2).map(p=>p.id);selected.clear();for(const id of ids)selected.set(id,true);renderGallery();const c=document.querySelector('.photo-card[data-id="'+ids[0]+'"]');c.scrollIntoView({block:'center'});return ids;})()`);
+    await delay(150);
+    const from=await evaluate(`(()=>{const r=document.querySelector('.photo-card[data-id="${dropIds[0]}"] .card-preview').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()`);
+    const dropAt=await mapPoint();
+    await call('Input.setInterceptDrags',{enabled:true});dragData=null;
+    await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:from.x,y:from.y});
+    await call('Input.dispatchMouseEvent',{type:'mousePressed',x:from.x,y:from.y,button:'left',buttons:1,clickCount:1});
+    for(let i=1;i<=8&&!dragData;i++){await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:from.x+(dropAt.x-from.x)*i/8,y:from.y+(dropAt.y-from.y)*i/8,button:'left',buttons:1});await delay(40);}
+    assert.ok(dragData,'Dragging a card starts a browser drag');
+    assert.ok(dragData.items.some(item=>item.mimeType==='application/x-photoreview-ids'&&JSON.parse(item.data).length===2),'The drag carries both selected items');
+    await call('Input.dispatchDragEvent',{type:'dragEnter',x:dropAt.x,y:dropAt.y,data:dragData});
+    await call('Input.dispatchDragEvent',{type:'dragOver',x:dropAt.x,y:dropAt.y,data:dragData});
+    assert.ok(await evaluate('document.getElementById("mapPanel").classList.contains("drop-active") && !!dropPin && document.body.classList.contains("dragging-media")'),'Map shows the drop target and a pin while dragging');
+    await screenshot('updates-map-drop-dragging');
+    await call('Input.dispatchDragEvent',{type:'drop',x:dropAt.x,y:dropAt.y,data:dragData});
+    await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:dropAt.x,y:dropAt.y,button:'left',buttons:0,clickCount:1});
+    await call('Input.setInterceptDrags',{enabled:false});
+    await evaluate('endMapDrop()');
+    await wait('document.getElementById("batchDialog").open && !pending && batch.length===2');
+    const dropPreview=await evaluate(`(async()=>({title:document.getElementById('batchTitle').textContent,open:document.getElementById('batchTargetDetails').open,label:document.getElementById('batchTargetsLabel').textContent,changes:document.querySelectorAll('#batchTargets .copy-change').length,lat:Number(document.getElementById('batch-latitude').value),lng:Number(document.getElementById('batch-longitude').value),pin:!!pickPin,saved:(await itemsFor(${JSON.stringify(dropIds)})).map(p=>p.values.latitude)}))()`);
+    assert.equal(dropPreview.title,'Set location · 2');assert.equal(dropPreview.open,true,'Affected items are listed before saving');assert.equal(dropPreview.label,'Affected items · 2');
+    assert.equal(dropPreview.changes,4,'Each item previews its latitude and longitude change');
+    assert.ok(Math.abs(dropPreview.lat-dropAt.lat)<.01&&Math.abs(dropPreview.lng-dropAt.lng)<.01,'Drop point becomes the location: '+JSON.stringify([dropPreview,dropAt]));
+    assert.ok(dropPreview.pin,'The chosen point stays marked on the map');assert.ok(dropPreview.saved.every(v=>Math.abs(Number(v)-dropPreview.lat)>1e-6),'Nothing is saved before confirming');
+    await screenshot('updates-map-drop-preview');
+    await evaluate('document.querySelector("#batchForm .primary").click()');await wait('!document.getElementById("batchDialog").open && !pending');
+    const dropped=await evaluate(`(async()=>(await itemsFor(${JSON.stringify(dropIds)})).map(p=>[Number(p.values.latitude),Number(p.values.longitude)]))()`);
+    assert.ok(dropped.every(([lat,lng])=>Math.abs(lat-dropPreview.lat)<1e-6&&Math.abs(lng-dropPreview.lng)<1e-6),'Both items got the dropped location');
+    await evaluate(`action(async()=>{for(const p of await itemsFor(${JSON.stringify(dropIds)}))await api('/api/changes/cancel',{id:p.id,version:p.version,kind:'metadata'}).catch(()=>{});selected.clear();await loadWorkspace();})`);await wait('!pending');
     await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await delay(300);
     assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true,'Mobile has no horizontal overflow');
     await click('gridView');await screenshot('updates-grid-mobile');
     assert.deepEqual(errors,[],'No JavaScript exceptions');assert.deepEqual(blocked,[],'No unexpected external requests');
-    const report={passed:true,tileRequests,checks:['copy metadata from a file with preview','inline updating indicator','year filter narrows context','grid month indicator follows scrolling','online street tiles','offline fallback','left vertical timeline','unknown year','no redundant year chip','latest queued year selection','immediate view switch during query','direct media selector','long filename wrapping','camera and duration metadata','larger pages','cross-page Shift checkbox selection','Shift thumbnail selection','whole-day selection','time-gap grouping and period selection','per-item metadata cancellation','one-click removal without confirmation','hidden removals with context','removal toast undo','dedicated removal queue and bulk undo','arbitrary staged removal','per-item removal cancellation','confirmed removal and restore','single-click GPS staging for photos and videos','split view retained while choosing location','hold details without trailing click','drag and zoom do not stage coordinates','keyboard location details','active-item touch hold','mobile layout'],project:fixture.project,screenshots:output};
+    const report={passed:true,tileRequests,checks:['drag photos onto the map with preview','copy metadata from a file with preview','inline updating indicator','year filter narrows context','grid month indicator follows scrolling','online street tiles','offline fallback','left vertical timeline','unknown year','no redundant year chip','latest queued year selection','immediate view switch during query','direct media selector','long filename wrapping','camera and duration metadata','larger pages','cross-page Shift checkbox selection','Shift thumbnail selection','whole-day selection','time-gap grouping and period selection','per-item metadata cancellation','one-click removal without confirmation','hidden removals with context','removal toast undo','dedicated removal queue and bulk undo','arbitrary staged removal','per-item removal cancellation','confirmed removal and restore','single-click GPS staging for photos and videos','split view retained while choosing location','hold details without trailing click','drag and zoom do not stage coordinates','keyboard location details','active-item touch hold','mobile layout'],project:fixture.project,screenshots:output};
     await fs.writeFile(path.join(output,'browser-updates-results.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
     await call('Browser.close');
   }finally{ws?.close();if(chrome?.exitCode===null)chrome.kill();if(server.exitCode===null)server.kill();}

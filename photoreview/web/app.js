@@ -8,7 +8,7 @@ let mode = '', selected = new Map(), cache = new Map(), result, batch, compariso
 let sequence = 0, polling = false, lastJob = '', leaveResolve, returnFocus;
 let q = {scope:{folder:'',from:'',to:'',undated:true},filters:{queue:'needs'},context:false,sort:'date',offset:0,limit:48,page_size:'auto',gap:24};
 let view = 'map', needsFit = true, mapTimer, searchTimer, toastTimer, synchronizing = false;
-let batchProposals=new Map(),usingSuggestions=false,usingCopy=false,renamingView=null;
+let batchProposals=new Map(),usingSuggestions=false,usingCopy=false,batchPreview=false,renamingView=null;
 let streetLayer, offlineGeography, streetFailures=0,streetLoads=0,streetActive=false,mapPreference=localStorage.getItem('map-detail')||'auto';
 const removalPendingIds=new Set();let removalSequence=0;
 let workspaceLayout;
@@ -193,7 +193,7 @@ function galleryCard(photo){
   const specifications=[p.format,p.width&&p.height?`${p.width} × ${p.height}`:'',duration,galleryBytes(p.size)].filter(Boolean).join(' · ');
   const gps=coordinate(p),camera=[p.camera,p.lens].filter(Boolean).join(' · '),encoding=[p.frame_rate?`${Number(p.frame_rate).toFixed(2).replace(/\.?0+$/,'')} fps`:'',p.video_codec,p.audio_codec].filter(Boolean).join(' · ');
   const status=p.state!=='present'?p.state==='changed'?'File replaced':p.state==='missing'?'Missing file':p.state:p.error?'Read error':p.marked?'Removal':Object.keys(p.changes||{}).length?'Ready':p.conflict&&!p.reviewed?'Conflicting details':p.reviewed?'Reviewed':p.needs_review?'Needs review':'';
-  return `<article class="photo-card ${p.matching?'':'context'} ${selected.has(p.id)?'selected':''} ${active?.id===p.id?'active':''} ${p.marked?'removal-marked':''}" data-id="${p.id}" data-day="${esc(p.day||v.date||'unknown')}"><button class="open-photo" data-open="${p.id}" title="Double-click for large preview" aria-label="Open ${esc(p.name)}"><span class="card-preview">${p.state==='present'&&!p.error?`<img src="${thumb(p)}" alt="" loading="lazy" decoding="async">`:`<span class="thumb-fallback">${esc(p.state==='present'?'Preview unavailable':status)}</span>`}${p.media_type==='video'?`<span class="video-marker${duration?'':' no-duration'}" title="${duration?'Video · '+esc(duration):'Video'}"><span aria-hidden="true">▶</span> <span class="video-duration">${esc(duration||'Video')}</span></span>`:''}</span><span class="photo-info"><strong class="photo-name">${esc(p.name)}</strong><span class="photo-date"><span class="photo-compact-date">${esc(v.date||'Unknown date')}${v.city||v.country?' · '+esc(v.city||v.country):''}</span><span class="photo-full-date">${esc(galleryDateLabel(v.date))}${v.time?' · '+esc(v.time):''}</span></span>${place?`<span class="photo-place">${esc(place)}</span>`:''}<small class="photo-folder">${esc(p.folder==='.'?'':p.folder)}</small><small class="photo-specifications">${esc(specifications)}</small>${encoding?`<small class="photo-encoding">${esc(encoding)}</small>`:''}${gps?`<small class="photo-gps">${gps.map(n=>n.toFixed(5)).join(', ')}</small>`:''}${camera?`<small class="photo-camera">${esc(camera)}</small>`:''}${p.values.note?`<small class="photo-note">${esc(p.values.note)}</small>`:''}<span class="photo-statuses">${!p.matching?'<span class="badge context-badge">Other</span>':''}${status?`<span class="badge ${p.error?'error-badge':''}">${esc(status)}</span>`:''}${p.storage==='XMP'?'<span class="badge">XMP companion</span>':''}</span></span></button><label class="photo-check"><input type="checkbox" data-select="${p.id}" aria-label="Select ${esc(p.name)}" ${selected.has(p.id)?'checked':''}></label><button class="card-removal" ${removalPendingIds.has(p.id)||busy()?'disabled':''} data-remove-item="${p.id}" title="${p.marked?'Undo removal':'Remove '+esc(p.name)}" aria-label="${p.marked?'Undo removal of':'Remove'} ${esc(p.name)}">${p.marked?'Undo':'Remove'}</button>${p.duplicate_groups?.length?`<button class="card-not-duplicate not-duplicate-action" data-reject-duplicate="${p.id}" ${busy()?'disabled':''} aria-label="Mark ${esc(p.name)} as not a duplicate">Not a duplicate</button>`:''}</article>`;
+  return `<article class="photo-card ${p.matching?'':'context'} ${selected.has(p.id)?'selected':''} ${active?.id===p.id?'active':''} ${p.marked?'removal-marked':''}" data-id="${p.id}" data-day="${esc(p.day||v.date||'unknown')}" draggable="true"><button class="open-photo" data-open="${p.id}" title="Double-click for large preview" aria-label="Open ${esc(p.name)}"><span class="card-preview">${p.state==='present'&&!p.error?`<img src="${thumb(p)}" alt="" loading="lazy" decoding="async" draggable="false">`:`<span class="thumb-fallback">${esc(p.state==='present'?'Preview unavailable':status)}</span>`}${p.media_type==='video'?`<span class="video-marker${duration?'':' no-duration'}" title="${duration?'Video · '+esc(duration):'Video'}"><span aria-hidden="true">▶</span> <span class="video-duration">${esc(duration||'Video')}</span></span>`:''}</span><span class="photo-info"><strong class="photo-name">${esc(p.name)}</strong><span class="photo-date"><span class="photo-compact-date">${esc(v.date||'Unknown date')}${v.city||v.country?' · '+esc(v.city||v.country):''}</span><span class="photo-full-date">${esc(galleryDateLabel(v.date))}${v.time?' · '+esc(v.time):''}</span></span>${place?`<span class="photo-place">${esc(place)}</span>`:''}<small class="photo-folder">${esc(p.folder==='.'?'':p.folder)}</small><small class="photo-specifications">${esc(specifications)}</small>${encoding?`<small class="photo-encoding">${esc(encoding)}</small>`:''}${gps?`<small class="photo-gps">${gps.map(n=>n.toFixed(5)).join(', ')}</small>`:''}${camera?`<small class="photo-camera">${esc(camera)}</small>`:''}${p.values.note?`<small class="photo-note">${esc(p.values.note)}</small>`:''}<span class="photo-statuses">${!p.matching?'<span class="badge context-badge">Other</span>':''}${status?`<span class="badge ${p.error?'error-badge':''}">${esc(status)}</span>`:''}${p.storage==='XMP'?'<span class="badge">XMP companion</span>':''}</span></span></button><label class="photo-check"><input type="checkbox" data-select="${p.id}" aria-label="Select ${esc(p.name)}" ${selected.has(p.id)?'checked':''}></label><button class="card-removal" ${removalPendingIds.has(p.id)||busy()?'disabled':''} data-remove-item="${p.id}" title="${p.marked?'Undo removal':'Remove '+esc(p.name)}" aria-label="${p.marked?'Undo removal of':'Remove'} ${esc(p.name)}">${p.marked?'Undo':'Remove'}</button>${p.duplicate_groups?.length?`<button class="card-not-duplicate not-duplicate-action" data-reject-duplicate="${p.id}" ${busy()?'disabled':''} aria-label="Mark ${esc(p.name)} as not a duplicate">Not a duplicate</button>`:''}</article>`;
 }
 function galleryHeaderState(items,metadata){
   const matching=items.filter(p=>p.matching),count=Number(metadata?.matching??matching.length),selectedCount=Number(metadata?.selected??matching.filter(p=>selected.has(p.id)).length);
@@ -314,6 +314,7 @@ async function ensureMap() {
   map.on('mouseup',event=>{if(!dragStart)return;const bounds=L.latLngBounds(dragStart,event.latlng),which=mode;dragStart=null;setMode('');const area=[bounds.getSouth(),bounds.getWest(),bounds.getNorth(),bounds.getEast()];action(async()=>{if(which==='filter'){q.filters.area=area;q.offset=0;}else{const value=await api('/api/selection',{scope:q.scope,filters:{...q.filters,area}});value.items.forEach(p=>selected.set(p.id,selectionEntry(p)));}await loadWorkspace();});});
   locationGesture=PhotoMapLocation.create({element:map.getContainer(),enabled:()=>mode==='location'&&!busy()&&!document.querySelector('dialog[open]'),
     onPlace:event=>chooseMapLocation(event,false),onDetails:event=>chooseMapLocation(event,true)});
+  bindMapDrop(map.getContainer());
   map.on('dragstart zoomstart',()=>locationGesture.cancel());
   for(const node of document.querySelectorAll('.map-detail')){L.DomEvent.disableClickPropagation(node);L.DomEvent.disableScrollPropagation(node);}
   setStreetMode(mapPreference!=='offline'&&navigator.onLine,false);
@@ -453,7 +454,7 @@ function updateDirty() { dirty=active&&JSON.stringify(editorValues())!==JSON.str
 function closeEditor() { $('inspector').hidden=true;active=null;dirty=false;inspectorMode();focusPin?.remove();returnFocus?.focus?.();map?.invalidateSize(false);if(result)renderGallery();renderSelection(); }
 async function openBatch(items, preset={}) {
   batch=items;$('batchTitle').textContent=`Edit ${items.length} ${items.length===1?'item':'items'}`;
-  usingSuggestions=false;usingCopy=false;batchProposals=new Map();$('batchFields').hidden=false;$('batchTargetDetails').open=false;
+  usingSuggestions=false;usingCopy=false;batchPreview=false;batchProposals=new Map();$('batchFields').hidden=false;$('batchTargetDetails').open=false;
   for(const p of items){const changes={};for(const key of Object.keys(fields)){if(p.values[key])continue;const values=[...new Set(p.evidence.map(c=>c.values[key]).filter(Boolean))];if(values.length===1)changes[key]=values[0];}
     if('time'in changes&&!('date'in changes)&&!p.values.date)delete changes.time;
     if(('latitude'in changes)!==('longitude'in changes)){delete changes.latitude;delete changes.longitude;}
@@ -486,6 +487,29 @@ function copyPreview(target){
   if(!entries.length)return '<span class="copy-same"> · Already matches</span>';
   return ' · '+entries.map(([k,v])=>`<span class="copy-change">${esc(fields[k])}: <s>${esc(target.item.values[k]||'—')}</s> → <strong>${esc(v||'—')}</strong></span>`).join(' ');
 }
+function batchFieldChanges(){const changes={};for(const node of document.querySelectorAll('[data-batch-mode]'))if(node.value!=='keep')changes[node.dataset.batchMode]=node.value==='clear'?'':$('batch-'+node.dataset.batchMode).value;return changes;}
+// Drag media from the grid onto the map to set their location; the batch editor previews it before saving.
+const DROP_TYPE='application/x-photoreview-ids';
+let dropPin=null;
+function dragTargets(id){return selected.has(id)?[...selected.keys()]:[id];}
+function endMapDrop(){document.body.classList.remove('dragging-media');$('mapPanel').classList.remove('drop-active');dropPin?.remove();dropPin=null;}
+function dropMedia(ids,point){
+  const latitude=String(point.lat),longitude=String(((point.lng+180)%360+360)%360-180);
+  searchPin?.remove();searchPin=null;if(mode)setMode('');
+  pickPin?.remove();pickPin=createLocationPin([latitude,longitude],true);
+  navigate(()=>guard(async()=>{
+    const items=await itemsFor(ids);if(!items.length)throw new Error('These items are no longer available');
+    await openBatch(items,{latitude,longitude});batchPreview=true;renderBatchMode();
+  }),'location');
+}
+function bindMapDrop(canvas){
+  const accepts=event=>[...(event.dataTransfer?.types||[])].includes(DROP_TYPE)&&!busy()&&!document.querySelector('dialog[open]');
+  canvas.addEventListener('dragover',event=>{if(!accepts(event))return;event.preventDefault();event.dataTransfer.dropEffect='copy';
+    const point=map.mouseEventToLatLng(event);if(dropPin)dropPin.setLatLng(point);else dropPin=createLocationPin(point,true);$('mapPanel').classList.add('drop-active');});
+  canvas.addEventListener('dragleave',event=>{if(canvas.contains(event.relatedTarget))return;dropPin?.remove();dropPin=null;$('mapPanel').classList.remove('drop-active');});
+  canvas.addEventListener('drop',event=>{if(!accepts(event))return;event.preventDefault();let ids;try{ids=JSON.parse(event.dataTransfer.getData(DROP_TYPE));}catch{ids=null;}
+    const point=map.mouseEventToLatLng(event);endMapDrop();if(Array.isArray(ids)&&ids.length)dropMedia(ids,point);});
+}
 function renderBatchMode(){
   const n=batch.length;
   $('batchFields').hidden=usingSuggestions||usingCopy;$('batchCopyPanel').hidden=!usingCopy;
@@ -501,6 +525,13 @@ function renderBatchMode(){
       `${COPY_GROUPS.filter(g=>g.fields.some(k=>plan.keys.includes(k))).map(g=>g.label).join(', ')} from ${source.name||source.rel} → ${changing.length} ${changing.length===1?'file':'files'}. Review the changes below before saving.`;
     $('batchTargetsLabel').textContent=`Changes · ${changing.length}`;
     $('batchTargets').innerHTML=`<div class="copy-source"><strong>Source</strong> · ${esc(source.rel)}</div>`+plan.targets.map(t=>`<div>${esc(t.item.rel)}${copyPreview(t)}</div>`).join('');
+    return;
+  }
+  if(batchPreview&&!usingSuggestions){
+    const changes=batchFieldChanges(),keys=Object.keys(changes);
+    $('batchTitle').textContent=`Set location · ${n}`;$('batchTargetDetails').open=true;$('batchTargetsLabel').textContent=`Affected items · ${n}`;
+    $('batchTargets').innerHTML=batch.map(p=>{const diff=keys.filter(k=>(p.values[k]||'')!==changes[k]);
+      return `<div>${esc(p.rel)}${!diff.length?'<span class="copy-same"> · Already matches</span>':' · '+diff.map(k=>`<span class="copy-change">${esc(fields[k])}: <s>${esc(p.values[k]||'—')}</s> → <strong>${esc(changes[k]||'—')}</strong></span>`).join(' ')}</div>`;}).join('');
     return;
   }
   $('batchTitle').textContent=usingSuggestions?`Accept suggestions · ${batchProposals.size} of ${n}`:`Edit ${n} ${n===1?'item':'items'}`;
@@ -800,6 +831,14 @@ function cancelGalleryPreviewClick(){if(!galleryPreviewClick)return;clearTimeout
 async function enlargeGridItem(id){const photo=(await itemsFor([id]))[0];if(photo)showMedia(photo);}
 document.addEventListener('click',event=>{if(!event.target.closest('#photos [data-open]'))cancelGalleryPreviewClick();},true);
 $('photos').addEventListener('scroll',scheduleGalleryMonth,{passive:true});
+$('photos').addEventListener('dragstart',event=>{
+  const card=event.target.closest?.('.photo-card');if(!card||busy()||view==='grid'){event.preventDefault();return;}
+  const ids=dragTargets(card.dataset.id),ghost=$('dragGhost');
+  event.dataTransfer.setData(DROP_TYPE,JSON.stringify(ids));event.dataTransfer.setData('text/plain',`${ids.length} ${ids.length===1?'item':'items'}`);event.dataTransfer.effectAllowed='copy';
+  ghost.textContent=`Drop on the map to set location · ${ids.length}`;event.dataTransfer.setDragImage?.(ghost,-12,-12);
+  document.body.classList.add('dragging-media');
+});
+$('photos').addEventListener('dragend',endMapDrop);
 $('photos').addEventListener('dblclick',event=>{
   const id=event.target.closest('[data-open]')?.dataset.open;if(!id||event.shiftKey)return;
   event.preventDefault();cancelGalleryPreviewClick();navigate(()=>enlargeGridItem(id),'large-preview');
@@ -847,7 +886,8 @@ bind('duplicateDecisionsButton',showDuplicateDecisions);
 $('duplicateDecisionsList').onclick=event=>{const id=event.target.closest('[data-undo-duplicate]')?.dataset.undoDuplicate;if(id)action(async()=>{await api('/api/duplicates/rejections/undo',{id});await refreshDuplicateMatches();await showDuplicateDecisions();});};
 bind('acceptReplacement',async()=>{const photo=(await api(url('/api/photos',{q:active.rel}))).items.find(p=>p.id===active.id);const value=await api('/api/replacement/accept',{id:active.id,sha256:photo.observed.sha256});closeEditor();await loadWorkspace();await openItem(value.id);});
 bind('savePlace',async()=>{const values=editorValues();if(!values.city)throw new Error('Set a place name first');const places=state.project.settings.places||[];const place={name:values.city,country:values.country,latitude:values.latitude,longitude:values.longitude};await api('/api/preferences',{settings:{places:[...places.filter(p=>p.name!==place.name),place]}});await refresh();notify('Place saved');});
-$('batchFields').onchange=event=>{const key=event.target.dataset.batchMode;if(key)$('batch-'+key).disabled=event.target.value!=='set';};
+$('batchFields').onchange=event=>{const key=event.target.dataset.batchMode;if(key)$('batch-'+key).disabled=event.target.value!=='set';if(batchPreview)renderBatchMode();};
+$('batchFields').oninput=()=>{if(batchPreview)renderBatchMode();};
 $('batchDialog').addEventListener('close',()=>{pickPin?.remove();pickPin=null;pickedTargets=null;if(active)focusItem(active,false);});
 bind('batchSuggestions',()=>{usingSuggestions=!usingSuggestions;usingCopy=false;renderBatchMode();});
 bind('batchCopy',()=>{usingCopy=!usingCopy;usingSuggestions=false;renderBatchMode();});
