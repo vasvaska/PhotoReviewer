@@ -69,6 +69,24 @@ function drainNavigation() {
 }
 async function guard(fn) { if(dirty){$('leaveDialog').showModal();const discard=await new Promise(resolve=>leaveResolve=resolve);if(!discard)return false;dirty=false;if(active)renderEditor();}await fn();return true; }
 function busy() { return ['running','cancelling'].includes(state?.job?.state)||state?.operation?.job?.state==='running'; }
+// Background queue: edits stay available during analysis; only writes lock editing.
+function writing() { return state?.operation?.job?.state==='running'; }
+function queuedJobs() { return (state?.jobs||[]).filter(j=>j.state==='queued'); }
+function jobsActive() { return (state?.jobs||[]).some(j=>['queued','running'].includes(j.state)); }
+function analysisPending() { return ['running','cancelling'].includes(state?.job?.state)||(state?.jobs||[]).some(j=>j.kind==='analysis'&&['queued','running'].includes(j.state)); }
+const JOB_STATES={queued:'Queued',running:'Running',completed:'Completed',failed:'Failed',cancelled:'Cancelled'};
+function renderJobs(){
+  const jobs=state?.jobs||[],node=$('jobs'),count=jobs.filter(j=>['queued','running'].includes(j.state)).length;
+  node.hidden=!state?.project||!jobs.length;if(node.hidden){node.open=false;return;}
+  $('jobsCount').textContent=count?String(count):'';$('jobsCount').hidden=!count;node.classList.toggle('has-active-jobs',!!count);
+  $('jobsSummary').setAttribute('aria-label',`Background jobs: ${count} active, ${jobs.length-count} finished`);
+  const order={running:0,queued:1};
+  $('jobsList').innerHTML=[...jobs].sort((a,b)=>(order[a.state]??2)-(order[b.state]??2)||(a.state in order?0:b.created.localeCompare(a.created))).map(j=>{
+    const p=j.progress,total=p?.total||0,done=Math.min(p?.done||0,total);
+    const progress=j.state==='running'?`<progress ${total?`max="${total}" value="${done}"`:''} aria-label="${esc(j.label)} progress"></progress><small>${esc(p?.stage||'Starting')}${total?` · ${done.toLocaleString()} / ${total.toLocaleString()}`:''}</small>`:'';
+    const cancel=j.state==='queued'||(j.state==='running'&&j.kind==='analysis')?`<button type="button" class="quiet" data-cancel-job="${j.id}">${j.state==='queued'?'Remove':'Cancel'}</button>`:'';
+    return `<li class="job job-${j.state}" data-job="${j.id}"><div class="job-heading"><strong>${esc(j.label)}</strong><span class="job-state">${JOB_STATES[j.state]||esc(j.state)}</span>${cancel}</div>${progress}${j.error?`<small class="job-error">${esc(j.error)}</small>`:''}</li>`;}).join('');
+}
 function inputType(key) { return key==='date'?'date':key==='time'?'time':['latitude','longitude'].includes(key)?'number':'text'; }
 function inputAttrs(key) { return key==='time'?'step="1"':key==='latitude'?'step="any" min="-90" max="90"':key==='longitude'?'step="any" min="-180" max="180"':''; }
 function coordinate(p) { const v=p.values;if(v.latitude===''||v.longitude==='')return null;const a=Number(v.latitude),b=Number(v.longitude);return Number.isFinite(a+b)?[a,b]:null; }
@@ -108,8 +126,13 @@ async function refresh(load=false) {
   $('analysisProgress').hidden=!running;
   if(running){$('stageName').textContent=job.summary?.stage||'Inventory';$('stageCount').textContent=job.summary?.total?`${job.processed} / ${job.summary.total}`:String(job.processed);$('stagePath').textContent=job.current_path;
     if(job.summary?.total){$('stageProgress').max=job.summary.total;$('stageProgress').value=job.processed;}else $('stageProgress').removeAttribute('value');}
-  for(const id of ['analyze','reviewChanges','libraryButton','saveEdit','editSelected','compareSelected','setLocation','notDuplicateItem','notDuplicates'])$(id).disabled=busy();
-  $('setLocation').disabled=busy()||(!selected.size&&!active);
+  for(const id of ['saveEdit','editSelected','compareSelected','reviewChanges'])$(id).disabled=writing();
+  for(const id of ['notDuplicateItem','notDuplicates'])$(id).disabled=busy();
+  $('libraryButton').disabled=busy()||jobsActive();
+  $('analyze').disabled=analysisPending();$('analyze').textContent=busy()&&!analysisPending()?'Queue analysis':'Analyze';
+  $('analyze').title=analysisPending()?'Analysis is already running or queued':busy()?'Runs after the current job':'';
+  $('setLocation').disabled=writing()||(!selected.size&&!active);
+  renderJobs();
   const jobKey=job?job.id+job.state:'';
   if(lastJob&&lastJob!==jobKey&&job?.state==='failed')message(job.error);
   const finished=lastJob!==jobKey&&job?.state==='completed';lastJob=jobKey;
@@ -264,10 +287,10 @@ function renderSelection() {
   if(pickPin&&pickedTargets){const targets=selected.size?[...selected.keys()]:active?[active.id]:[];if(targets.length!==pickedTargets.length||targets.some(id=>!pickedTargets.includes(id))){pickPin.remove();pickPin=null;pickedTargets=null;}}
   $('selectionTools').hidden=!selected.size;
   $('selectionCount').textContent=`${selected.size} selected${result?.selected_other?' · '+result.selected_other+' other':''}${result?.selected_hidden?' · '+result.selected_hidden+' hidden':''}`;
-  $('compareSelected').disabled=busy()||selected.size<2;
-  if($('removeSelected'))$('removeSelected').disabled=busy()||!selected.size;
+  $('compareSelected').disabled=writing()||selected.size<2;
+  if($('removeSelected'))$('removeSelected').disabled=writing()||!selected.size;
   $('removeSelected').textContent=selected.size&&[...selected.values()].every(p=>p.marked)?'Undo removal':'Remove';
-  $('setLocation').disabled=busy()||(!selected.size&&!active);
+  $('setLocation').disabled=writing()||(!selected.size&&!active);
   $('setLocation').textContent=`Set location${selected.size?' · '+selected.size:active?' · 1':''}`;
 }
 async function selectGalleryItem(ident,checked,extend=false){
@@ -312,7 +335,7 @@ async function ensureMap() {
   map.on('mousedown',event=>{if(!['select','filter'].includes(mode))return;dragStart=event.latlng;rectangle=L.rectangle([dragStart,dragStart],{color:themeColor('--orange'),weight:1}).addTo(map);});
   map.on('mousemove',event=>{if(dragStart)rectangle.setBounds(L.latLngBounds(dragStart,event.latlng));});
   map.on('mouseup',event=>{if(!dragStart)return;const bounds=L.latLngBounds(dragStart,event.latlng),which=mode;dragStart=null;setMode('');const area=[bounds.getSouth(),bounds.getWest(),bounds.getNorth(),bounds.getEast()];action(async()=>{if(which==='filter'){q.filters.area=area;q.offset=0;}else{const value=await api('/api/selection',{scope:q.scope,filters:{...q.filters,area}});value.items.forEach(p=>selected.set(p.id,selectionEntry(p)));}await loadWorkspace();});});
-  locationGesture=PhotoMapLocation.create({element:map.getContainer(),enabled:()=>mode==='location'&&!busy()&&!document.querySelector('dialog[open]'),
+  locationGesture=PhotoMapLocation.create({element:map.getContainer(),enabled:()=>mode==='location'&&!writing()&&!document.querySelector('dialog[open]'),
     onPlace:event=>chooseMapLocation(event,false),onDetails:event=>chooseMapLocation(event,true)});
   bindMapDrop(map.getContainer());
   map.on('dragstart zoomstart',()=>locationGesture.cancel());
@@ -428,14 +451,14 @@ function renderEditor() {
   $('detailMeta').textContent=[active.format,active.width&&active.height?`${active.width} × ${active.height}`:'',active.camera,active.storage==='XMP'?'XMP companion':''].filter(Boolean).join(' · ');
   const detailRows=[['Filename',active.name],['Folder',active.folder],['Size',new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(active.size/1024/1024)+' MB'],['Dimensions',active.width&&active.height?`${active.width} × ${active.height}`:''],['Duration',active.duration!=null?`${Math.floor(active.duration/60)}:${String(Math.floor(active.duration%60)).padStart(2,'0')}`:''],['Camera',active.camera],['Lens',active.lens],['Frame rate',active.frame_rate],['Video',active.video_codec],['Audio',active.audio_codec],['Metadata',active.storage==='XMP'?'XMP companion':'Embedded'],['State',active.marked?'Marked for removal':active.state]];
   $('fileDetails').innerHTML=detailRows.filter(([,v])=>v!==''&&v!=null).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
-  $('removeItem').textContent=active.marked?'Undo removal':'Remove';$('removeItem').disabled=busy()||active.removed||active.state!=='present';
+  $('removeItem').textContent=active.marked?'Undo removal':'Remove';$('removeItem').disabled=writing()||active.removed||active.state!=='present';
   const error=active.error||(active.state!=='present'?active.state==='changed'?'File replaced':'File missing':'')||(!active.editing_supported?'Metadata editing unavailable':'');
   $('detailError').hidden=!error;$('detailError').textContent=error;$('replacement').hidden=active.state!=='changed';
   $('editorFields').innerHTML=[['date','time'],['city'],['country'],['latitude','longitude']].map(keys=>`<div class="field-row">${keys.map(k=>`<label>${fields[k]}<input id="edit-${k}" type="${inputType(k)}" ${inputAttrs(k)} value="${esc(active.values[k])}" ${active.editing_supported?'':'disabled'}><span class="before-value" id="before-${k}">${active.values[k]!==active.baseline[k]?'Was '+esc(active.baseline[k]||'—'):''}</span></label>`).join('')}</div>`).join('');
   $('note').value=active.values.note||'';$('compareDuplicates').hidden=!active.duplicate_groups.length;
   $('duplicateActions').hidden=!active.duplicate_groups.length;
   renderEvidence();
-  dirty=false;updateDirty();$('saveEdit').disabled=busy()||active.state!=='present'||active.marked;
+  dirty=false;updateDirty();$('saveEdit').disabled=writing()||active.state!=='present'||active.marked;
   renderSelection();
   inspectorMode();
   if(window.matchMedia('(max-width:760px)').matches){$('detailName').setAttribute('tabindex','-1');$('detailName').focus();}
@@ -503,7 +526,7 @@ function dropMedia(ids,point){
   }),'location');
 }
 function bindMapDrop(canvas){
-  const accepts=event=>[...(event.dataTransfer?.types||[])].includes(DROP_TYPE)&&!busy()&&!document.querySelector('dialog[open]');
+  const accepts=event=>[...(event.dataTransfer?.types||[])].includes(DROP_TYPE)&&!writing()&&!document.querySelector('dialog[open]');
   canvas.addEventListener('dragover',event=>{if(!accepts(event))return;event.preventDefault();event.dataTransfer.dropEffect='copy';
     const point=map.mouseEventToLatLng(event);if(dropPin)dropPin.setLatLng(point);else dropPin=createLocationPin(point,true);$('mapPanel').classList.add('drop-active');});
   canvas.addEventListener('dragleave',event=>{if(canvas.contains(event.relatedTarget))return;dropPin?.remove();dropPin=null;$('mapPanel').classList.remove('drop-active');});
@@ -813,12 +836,13 @@ bind('pickProjectParent',async()=>{const value=await api('/api/pick-folder',{});
 $('create').onsubmit=event=>{event.preventDefault();action(async()=>{await api('/api/project/create',{source:$('source').value,folder:$('projectFolder').value||undefined,name:$('name').value||undefined});await refresh(true);await api('/api/analyze/start',{});await refresh();});};
 bind('openProject',async()=>{const value=await api('/api/pick-folder',{});if(value.folder){await api('/api/project/open',{folder:value.folder});await refresh(true);}});
 $('recent').onclick=event=>{const i=event.target.closest('[data-recent]')?.dataset.recent;if(i!==undefined)action(async()=>{await api('/api/project/open',{folder:state.recent[i].folder});await refresh(true);});};
-async function libraries() { await guard(async()=>{if(busy())throw new Error('Wait for the operation to finish');$('chooser').hidden=false;$('workspace').hidden=true;$('menu').open=false;}); }
+async function libraries() { await guard(async()=>{if(busy()||jobsActive())throw new Error('Wait for background jobs to finish, or remove queued jobs');$('chooser').hidden=false;$('workspace').hidden=true;$('menu').open=false;}); }
 bind('libraryButton',libraries);bind('openLibrary',libraries);
-bind('analyze',()=>guard(async()=>{await api('/api/analyze/start',{});await refresh();}));bind('cancelAnalysis',async()=>{await api('/api/analyze/cancel',{});notify('Cancelling analysis');});
+bind('analyze',()=>guard(async()=>{const value=await api('/api/analyze/start',{});await refresh();if(value.queued?.state==='queued')notify('Analysis queued · it starts after the current job');}));
+$('jobsList').onclick=event=>{const id=event.target.closest('[data-cancel-job]')?.dataset.cancelJob;if(id)action(async()=>{await api('/api/jobs/cancel',{id});await refresh();});};bind('cancelAnalysis',async()=>{await api('/api/analyze/cancel',{});notify('Cancelling analysis');});
 bind('reviewChanges',showConfirmation);bind('confirmWrite',async()=>{
   $('confirmWrite').disabled=true;$('reviewStatus').hidden=false;$('reviewStatus').innerHTML='<progress aria-label="Starting writes"></progress><span>Starting writes…</span>';
-  try{await api('/api/changes/write',{preview:preview.id});$('confirmDialog').close();await refresh();}
+  try{const value=await api('/api/changes/write',{preview:preview.id});$('confirmDialog').close();await refresh();if(value.queued?.state==='queued')notify('Write queued · it starts after the current job, after re-checking every item');}
   catch(error){$('reviewStatus').textContent=error.message;throw error;}
   finally{$('confirmWrite').disabled=!preview?.plans.length;}
 });
@@ -877,7 +901,7 @@ async function enlargeGridItem(id){const photo=(await itemsFor([id]))[0];if(phot
 document.addEventListener('click',event=>{if(!event.target.closest('#photos [data-open]'))cancelGalleryPreviewClick();},true);
 $('photos').addEventListener('scroll',scheduleGalleryMonth,{passive:true});
 $('photos').addEventListener('dragstart',event=>{
-  const card=event.target.closest?.('.photo-card');if(!card||busy()||view==='grid'){event.preventDefault();return;}
+  const card=event.target.closest?.('.photo-card');if(!card||writing()||view==='grid'){event.preventDefault();return;}
   const ids=dragTargets(card.dataset.id),ghost=$('dragGhost');
   event.dataTransfer.setData(DROP_TYPE,JSON.stringify(ids));event.dataTransfer.setData('text/plain',`${ids.length} ${ids.length===1?'item':'items'}`);event.dataTransfer.effectAllowed='copy';
   ghost.textContent=`Drop on the map to set location · ${ids.length}`;event.dataTransfer.setDragImage?.(ghost,-12,-12);
@@ -1012,7 +1036,7 @@ $('stay').onclick=()=>{$('leaveDialog').close();leaveResolve?.(false);leaveResol
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!document.querySelector('dialog[open]')){if(mode)setMode('');else if(active)navigate(()=>guard(closeEditor),'item');}});
 window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 window.addEventListener('resize',inspectorMode);
-const poll=setInterval(async()=>{if(polling||pending||!state?.project)return;if(!busy())return;polling=true;try{const wasWriting=state.operation?.job?.state==='running';await refresh();if(wasWriting&&state.operation?.job?.state!=='running'){if(active)closeEditor();await loadWorkspace();}}catch(error){message(error.message);}finally{polling=false;}},1000);
+const poll=setInterval(async()=>{if(polling||pending||!state?.project)return;if(!busy()&&!jobsActive())return;polling=true;try{const wasWriting=state.operation?.job?.state==='running';await refresh();if(wasWriting&&state.operation?.job?.state!=='running'){if(active)closeEditor();await loadWorkspace();}}catch(error){message(error.message);}finally{polling=false;}},1000);
 workspaceLayout=PhotoWorkspaceLayout.create({
   getState:()=>({view,mode,pending,busy:busy(),dirty,active:!!active}),
   onChange:()=>remember(),

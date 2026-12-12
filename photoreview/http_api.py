@@ -246,14 +246,23 @@ def make_server(application, port=0):
                             result = library.range_selection(project, payload)
                         elif route == '/api/scan/cancel' or route == '/api/analyze/cancel':
                             application.analyzer.cancel(); result = {'cancelling': True}
+                        elif route == '/api/analyze/start':
+                            # Queued behind a running job instead of refused.
+                            application.operations.require_reconciled()
+                            entry = application.jobs.submit('analysis')
+                            result = {'job': entry.get('job_id'), 'queued': entry}
+                        elif route == '/api/changes/write':
+                            entry = application.jobs.submit('write', payload.get('preview'))
+                            if entry['state'] == 'failed':
+                                raise ValueError(entry['error'])
+                            result = {**(application.operations.job or {}), 'queued': entry} if entry['state'] == 'running' else {'queued': entry}
+                        elif route == '/api/jobs/cancel':
+                            result = application.jobs.cancel(payload.get('id'))
                         else:
-                            application.require_idle()
+                            application.require_idle(route)
                             if route == '/api/scan/start':
                                 application.operations.require_reconciled()
                                 result = {'job': application.scanner.start()}
-                            elif route == '/api/analyze/start':
-                                application.operations.require_reconciled()
-                                result = {'job': application.analyzer.start()}
                             elif route == '/api/preferences':
                                 project.save_preferences(payload.get('settings'), payload.get('views')); result = project.info()
                             elif route == '/api/project/complete':
@@ -288,8 +297,6 @@ def make_server(application, port=0):
                                 result = library.cancel_pending(project, payload)
                             elif route == '/api/changes/preview':
                                 result = application.operations.preview(payload.get('ids'))
-                            elif route == '/api/changes/write':
-                                result = application.operations.start(payload['preview'])
                             elif route == '/api/recovery/delete/preview':
                                 result = recovery_delete.preview(project, payload)
                             elif route == '/api/recovery/delete':

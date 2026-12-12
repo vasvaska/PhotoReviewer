@@ -13,6 +13,18 @@ Analysis inventories the collection, finds duplicates, proposes dates and places
 and reads date stamps on unresolved photos. It never modifies source media.
 Cancel analysis at any time; completed evidence is cached for the next run.
 
+Slow work runs as background jobs, one at a time, in order. **Jobs** in the header
+lists queued, running and finished jobs with their progress. You can remove a
+queued job or cancel a running analysis there. Pressing **Analyze** or confirming a
+write while another job runs adds it to the queue (the button reads **Queue
+analysis**) instead of refusing. During analysis you can keep editing, saving,
+taking notes, staging removals and reviewing changes. Duplicate decisions and
+project actions wait for it to finish. While files are being written, editing
+pauses. A queued write keeps exactly the changes you confirmed. It re-checks every
+item, file and duplicate decision before it starts, and if anything changed in
+the meantime it fails safely and asks you to review again. Switching libraries
+waits until the queue is empty, and the queue is not kept when the app exits.
+
 ## Review
 
 The forest green palette uses sage accents throughout the workspace and offline map.

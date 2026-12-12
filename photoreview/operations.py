@@ -233,12 +233,16 @@ class Operations:
 
     def start(self, preview_id):
         self.require_reconciled()
-        project = self.project
-        with project.connect() as db:
+        with self.project.connect() as db:
             row = db.execute('SELECT data FROM previews WHERE id=?', (preview_id,)).fetchone()
         if not row:
             raise ValueError('Changes changed; reopen confirmation')
-        preview = json.loads(row[0])
+        return self.start_preview(json.loads(row[0]))
+
+    def start_preview(self, preview):
+        """Start approved plans; every item and duplicate decision is re-verified first."""
+        self.require_reconciled()
+        project = self.project
         if not preview['plans']:
             raise ValueError('No approved changes')
         targets = {p['id'] for p in preview['plans']} | {p['keeper'] for p in preview['plans'] if p.get('keeper')}
@@ -251,6 +255,16 @@ class Operations:
                 raise ValueError('Review changed; reopen confirmation')
             if plan['kind'] == 'remove' and plan.get('keeper') and plan['keeper_signature'] != signature(project, photos[plan['keeper']], verify_content=False):
                 raise ValueError('Keeper changed; reopen confirmation')
+        duplicate_plans = [p for p in preview['plans'] if p['kind'] == 'remove' and p.get('reason') == 'duplicate' and not p.get('already_external')]
+        if duplicate_plans:
+            # A later analysis may have rebuilt groups or dropped the decision.
+            with project.connect() as db:
+                decisions = [json.loads(r[0]) for r in db.execute('SELECT data FROM duplicate_decisions')]
+                groups = [json.loads(r[0]) for r in db.execute('SELECT data FROM duplicate_groups')]
+            for plan in duplicate_plans:
+                if not any(d['keeper'] == plan['keeper'] and plan['id'] in d.get('remove', []) and any(
+                        g['signature'] == d['signature'] and plan['id'] in g['ids'] and plan['keeper'] in g['ids'] for g in groups) for d in decisions):
+                    raise ValueError('Duplicate group changed; compare again')
         self.job = dict(id=uuid.uuid4().hex, state='running', total=len(preview['plans']), done=0, written=0, moved=0,
                         failed=[], succeeded=[], active=None, started=now(), written_embedded=0, written_companions=0)
         with project.connect() as db:
