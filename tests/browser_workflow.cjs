@@ -22,6 +22,7 @@ const {spawn}=require('node:child_process');const {setTimeout:delay}=require('no
     const evaluate=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
     const wait=async expression=>{for(let i=0;i<200;i++){try{if(await evaluate(`(()=>{try{return Boolean(${expression})}catch{return false}})()`))return;}catch(error){if(!/Inspected target navigated or closed|Execution context was destroyed|Cannot find context/.test(error.message))throw error;}await delay(100);}throw Error('Timed out: '+expression+'\n'+await evaluate('document.body.innerText')+'\n'+errors.join('\n')+'\n'+serverErrors);};
     const click=async id=>{await wait('!pending');await evaluate(`document.getElementById(${JSON.stringify(id)}).click()`);await wait('!pending');};
+    const clickSelector=async selector=>{await wait('!pending');await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);await wait('!pending');};
     const screenshot=async name=>{const s=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(output,name+'.png'),Buffer.from(s.data,'base64'));};
     await call('Runtime.enable');await call('Page.enable');await call('Page.addScriptToEvaluateOnNewDocument',{source:"localStorage.setItem('map-detail','offline');"});await call('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
     await call('Page.navigate',{url:base});await wait('state && !pending');await screenshot('chooser-desktop');
@@ -152,7 +153,38 @@ const {spawn}=require('node:child_process');const {setTimeout:delay}=require('no
     await screenshot('not-duplicate-decisions-desktop');
     await evaluate('document.querySelector("[data-undo-duplicate]").click()');await wait('result.total===2 && !pending');
     await evaluate('document.getElementById("duplicateDecisionsDialog").close()');
-    await evaluate('action(()=>openItem(result.items[0].id))');await wait('active && !pending');await click('compareDuplicates');await wait('document.getElementById("compareDialog").open');await click('keepVersion');
+    await evaluate('action(()=>openItem(result.items[0].id))');await wait('active && !pending');await click('compareDuplicates');await wait('document.getElementById("compareDialog").open');
+    // Decision overview: keeper and removal roles are visible and editable in the comparison.
+    const roles=()=>evaluate('[...document.querySelectorAll("#compareDecision .decision-row")].map(n=>[n.dataset.decisionId,n.querySelector(".decision-badge").textContent,!!n.querySelector(".is-warning")])');
+    const [keeperId,copyId]=await evaluate('[comparison.source,comparison.items.find(p=>p.id!==comparison.source).id]');
+    assert.equal((await roles()).length,2,'Every item in the group is listed');
+    assert.deepEqual((await roles()).find(r=>r[0]===keeperId).slice(1),['Keeper',false]);assert.deepEqual((await roles()).find(r=>r[0]===copyId).slice(1),['Will be queued for removal',false]);
+    assert.equal(await evaluate('document.querySelectorAll("#compareDecision [data-decision-not-duplicate]").length'),2,'Not a duplicate is available for every item');
+    // A keeper that is in the removal queue is a named conflict with unqueue / other-keeper controls.
+    const stageKeeper=async id=>{await evaluate(`action(async()=>{const p=comparison.items.find(p=>p.id===${JSON.stringify(id)});await api('/api/removals/stage',{updates:[{id:p.id,version:p.version}],marked:true});await refreshComparison();})`);await wait('!pending');};
+    await stageKeeper(keeperId);
+    const conflict=await evaluate('({text:document.querySelector("#compareDecision .decision-conflict")?.innerText||"",keep:document.getElementById("keepVersion").disabled,unqueue:!!document.querySelector(".decision-conflict [data-decision-unqueue]"),other:document.querySelector(".decision-conflict [data-decision-keeper]")?.dataset.decisionKeeper})');
+    assert.ok(conflict.text.includes(await evaluate(`comparison.items.find(p=>p.id===${JSON.stringify(keeperId)}).name`))&&conflict.text.includes('removal queue'),conflict.text);
+    assert.equal(conflict.keep,true,'Keeping is blocked while the keeper is queued for removal');assert.equal(conflict.unqueue,true);assert.equal(conflict.other,copyId);
+    await screenshot('duplicate-keeper-conflict-desktop');
+    await clickSelector('.decision-conflict [data-decision-unqueue]');await wait('!document.querySelector(".decision-conflict") && !pending');
+    assert.equal(await evaluate(`comparison.items.find(p=>p.id===${JSON.stringify(keeperId)}).marked`),false,'Unqueue clears the keeper from the removal queue');
+    assert.equal(await evaluate('document.getElementById("keepVersion").disabled'),false);
+    await stageKeeper(keeperId);await clickSelector('.decision-conflict [data-decision-keeper]');
+    assert.equal(await evaluate('comparison.source'),copyId,'Another available copy can become the keeper');assert.equal(await evaluate('!!document.querySelector(".decision-conflict")'),false);
+    assert.deepEqual((await roles()).find(r=>r[0]===keeperId).slice(1),['Will be queued for removal',true],'The previous keeper shows it is still in the removal queue');
+    await clickSelector(`#compareDecision [data-decision-id="${keeperId}"] [data-decision-unqueue]`);await wait(`!comparison.items.find(p=>p.id===${JSON.stringify(keeperId)}).marked && !pending`);
+    await clickSelector(`#compareDecision [data-decision-keeper="${keeperId}"]`);assert.equal(await evaluate('comparison.source'),keeperId);
+    await evaluate(`(()=>{const b=document.querySelector('#compareDecision [data-compare-target="${copyId}"]');if(!b.checked){b.checked=true;b.dispatchEvent(new Event('change',{bubbles:true}));}})()`);
+    await click('keepVersion');
+    // Saved removals stay individually cancellable before writing.
+    await click('compareDuplicates');await wait('document.getElementById("compareDialog").open');
+    assert.deepEqual((await roles()).find(r=>r[0]===copyId).slice(1),['Queued for removal',false]);
+    await screenshot('duplicate-decision-desktop');
+    await clickSelector(`#compareDecision [data-decision-id="${copyId}"] [data-decision-unqueue]`);await wait('!pending && !(comparison.group.decision?.remove||[]).length');
+    assert.deepEqual((await roles()).find(r=>r[0]===copyId).slice(1),['Kept',false],'Unqueued copy is kept');
+    await evaluate(`(()=>{const b=document.querySelector('#compareDecision [data-compare-target="${copyId}"]');b.checked=true;b.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await click('keepVersion');
     await click('reviewChanges');await wait('document.getElementById("confirmDialog").open');assert.equal(await evaluate('preview.plans.filter(p=>p.kind==="remove").length'),1);
     await click('confirmWrite');await wait('state.operation?.job?.state==="completed" && state.operation.job.moved===1 && !pending');assert.equal(await evaluate('state.operation.job.failed.length'),0);
     await click('recoveryButton');await wait('document.querySelector("[data-restore]")');await evaluate('document.querySelector("[data-restore]").click()');await wait('!document.querySelector("[data-restore]") && !pending');
