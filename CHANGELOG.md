@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `BUILD-MANIFEST.json`, which is now `{"version": ..., "files": {...}}`.
   `tools/validate_release.py` accepts both manifest layouts.
 - `photoreview.__version__` is now `1.0.0`.
+- Keyboard map search: after a search, the first result is highlighted and focus stays in the search box. Arrow keys move the highlight, the first Enter selects the highlighted place, and a second Enter moves the map there. Mouse clicks still go there immediately. The search box and its results now use combobox/listbox roles for screen readers.
 
 ### Changed
 - Video duration in grid: compact grid cards now show the duration (for example `▶ 2:05`) in the thumbnail's bottom-right corner instead of a bare ▶ icon. Videos with no known duration keep a plain ▶ marker.
