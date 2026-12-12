@@ -60,6 +60,14 @@ and identifies matches, missing details, and conflicts. **Save** stages edits in
 Select several items for batch editing or comparison. Comparison provides source
 selection and explicit **Copy location** and **Copy date/time** actions.
 
+To copy metadata from one file to many, select the files (including the source),
+choose **Edit**, then **Copy from a file…**. Pick the source file and the fields to
+copy: **Date**, **Time**, **Location** (coordinates) and/or **Place & country**.
+Fields the source does not have are greyed out. The **Changes** list shows each
+file's current value struck through next to the new one; files that already match,
+or that can't be edited, are listed and skipped. **Save** stages the changes like
+any other edit, so they can still be reviewed or cancelled before writing.
+
 Use **Not a duplicate** in photo details or on an individual comparison card to
 exclude a false match while keeping the other copies grouped. **Not duplicates**
 in the comparison footer separates the whole comparison. Decisions are saved
