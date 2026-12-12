@@ -10,7 +10,7 @@ import uuid
 from contextlib import closing
 from copy import deepcopy
 
-from .project import atomic_json, now, VIDEO_EXTENSIONS
+from .project import atomic_json, now, EDITABLE_EXTENSIONS, VIDEO_EXTENSIONS
 from .preservation import gps_metadata, video_support
 from .duplicate_rules import read_rules, compile_rules, filter_evidence
 
@@ -168,6 +168,7 @@ def records(project, ids=None):
                      operation_error=removed.get(photo['id'], {}).get('error', ''),
                      storage='XMP' if Path(photo['rel']).suffix.lower() in {'.mpg', '.mpeg', '.mkv', '.webm'} or Path(photo['rel']).suffix.lower() == '.gif' and bool(photo['metadata'].get('companion_sha256')) else 'Embedded')
         photo['conflict'] = conflict
+        photo['media_kind'] = media_kind(photo)
         metadata = photo['metadata']
         photo['duration'] = video_support._number(next((metadata.get(k) for k in ('duration', 'QuickTime:Duration', 'RIFF:Duration', 'Composite:Duration', 'VideoProbe:Duration') if metadata.get(k) is not None), None))
         camera_make = next((str(metadata[k]) for k in ('IFD0:Make', 'QuickTime:Make', 'Keys:Make', 'RIFF:Make') if metadata.get(k)), '')
@@ -184,6 +185,21 @@ def records(project, ids=None):
     return result
 
 
+MEDIA_KINDS = ('photo', 'video', 'animation', 'other')
+
+
+def media_kind(photo):
+    """Filter category: editable stills, videos, GIFs/animations, or other review-only formats."""
+    if photo['media_type'] == 'video':
+        return 'video'
+    suffix = Path(photo['rel']).suffix.lower()
+    if suffix == '.gif':
+        return 'animation'
+    if suffix not in EDITABLE_EXTENSIONS:
+        return 'other'
+    return 'animation' if (photo.get('frames') or 1) > 1 else 'photo'
+
+
 def view_records(project):
     """Cached records for read endpoints; mutations always use fresh records()."""
     return project.library_snapshot(records)
@@ -191,7 +207,7 @@ def view_records(project):
 
 def public(photo):
     return dict(thumbnail_key=photo['sha256'], **deepcopy({key: photo[key] for key in ('id', 'rel', 'name', 'folder', 'format', 'width', 'height', 'size',
-            'media_type', 'editing_supported', 'error', 'state', 'baseline', 'values', 'changes', 'version',
+            'media_type', 'media_kind', 'editing_supported', 'error', 'state', 'baseline', 'values', 'changes', 'version',
             'reviewed', 'evidence', 'duplicate_groups', 'marked', 'removed', 'removal_state', 'operation_error',
             'storage', 'conflict', 'needs_review', 'duration', 'camera', 'lens', 'frame_rate',
             'video_codec', 'audio_codec', 'removal_reason')}))
@@ -265,8 +281,11 @@ def matches(photo, filters):
         return False
     if queue == 'removals' and not photo['marked']:
         return False
-    if filters.get('media') and filters['media'] != photo['media_type']:
-        return False
+    if filters.get('media'):
+        if filters['media'] not in MEDIA_KINDS:
+            raise ValueError('Choose a valid media type')
+        if filters['media'] != (photo.get('media_kind') or media_kind(photo)):
+            return False
     if filters.get('gps') == 'without' and point(photo) or filters.get('gps') == 'with' and not point(photo):
         return False
     for key in ('city', 'country'):
