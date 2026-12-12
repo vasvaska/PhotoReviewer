@@ -27,6 +27,9 @@ toggle again to include both. The media type menu next to it shows **All media**
 choices do not create extra chip rows.
 Undated items are included by default. Search and filters operate within that scope.
 
+The media toolbar shows the month of the first item in view (for example
+**June 2020**) and updates it as you scroll.
+
 **Map + photos** starts with a small map and compact cards. Scroll down in the
 media grid to give it the full workspace; scroll back to the top and continue
 upward to restore the map. Scrolling backward partway through the grid keeps the

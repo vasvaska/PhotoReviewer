@@ -177,7 +177,7 @@ function galleryCard(photo){
   const specifications=[p.format,p.width&&p.height?`${p.width} × ${p.height}`:'',duration,galleryBytes(p.size)].filter(Boolean).join(' · ');
   const gps=coordinate(p),camera=[p.camera,p.lens].filter(Boolean).join(' · '),encoding=[p.frame_rate?`${Number(p.frame_rate).toFixed(2).replace(/\.?0+$/,'')} fps`:'',p.video_codec,p.audio_codec].filter(Boolean).join(' · ');
   const status=p.state!=='present'?p.state==='changed'?'File replaced':p.state==='missing'?'Missing file':p.state:p.error?'Read error':p.marked?'Removal':Object.keys(p.changes||{}).length?'Ready':p.conflict&&!p.reviewed?'Conflicting details':p.reviewed?'Reviewed':p.needs_review?'Needs review':'';
-  return `<article class="photo-card ${p.matching?'':'context'} ${selected.has(p.id)?'selected':''} ${active?.id===p.id?'active':''} ${p.marked?'removal-marked':''}" data-id="${p.id}"><button class="open-photo" data-open="${p.id}" title="Double-click for large preview" aria-label="Open ${esc(p.name)}"><span class="card-preview">${p.state==='present'&&!p.error?`<img src="${thumb(p)}" alt="" loading="lazy" decoding="async">`:`<span class="thumb-fallback">${esc(p.state==='present'?'Preview unavailable':status)}</span>`}${p.media_type==='video'?`<span class="video-marker${duration?'':' no-duration'}" title="${duration?'Video · '+esc(duration):'Video'}"><span aria-hidden="true">▶</span> <span class="video-duration">${esc(duration||'Video')}</span></span>`:''}</span><span class="photo-info"><strong class="photo-name">${esc(p.name)}</strong><span class="photo-date"><span class="photo-compact-date">${esc(v.date||'Unknown date')}${v.city||v.country?' · '+esc(v.city||v.country):''}</span><span class="photo-full-date">${esc(galleryDateLabel(v.date))}${v.time?' · '+esc(v.time):''}</span></span>${place?`<span class="photo-place">${esc(place)}</span>`:''}<small class="photo-folder">${esc(p.folder==='.'?'':p.folder)}</small><small class="photo-specifications">${esc(specifications)}</small>${encoding?`<small class="photo-encoding">${esc(encoding)}</small>`:''}${gps?`<small class="photo-gps">${gps.map(n=>n.toFixed(5)).join(', ')}</small>`:''}${camera?`<small class="photo-camera">${esc(camera)}</small>`:''}${p.values.note?`<small class="photo-note">${esc(p.values.note)}</small>`:''}<span class="photo-statuses">${!p.matching?'<span class="badge context-badge">Other</span>':''}${status?`<span class="badge ${p.error?'error-badge':''}">${esc(status)}</span>`:''}${p.storage==='XMP'?'<span class="badge">XMP companion</span>':''}</span></span></button><label class="photo-check"><input type="checkbox" data-select="${p.id}" aria-label="Select ${esc(p.name)}" ${selected.has(p.id)?'checked':''}></label><button class="card-removal" ${removalPendingIds.has(p.id)||busy()?'disabled':''} data-remove-item="${p.id}" title="${p.marked?'Undo removal':'Remove '+esc(p.name)}" aria-label="${p.marked?'Undo removal of':'Remove'} ${esc(p.name)}">${p.marked?'Undo':'Remove'}</button>${p.duplicate_groups?.length?`<button class="card-not-duplicate not-duplicate-action" data-reject-duplicate="${p.id}" ${busy()?'disabled':''} aria-label="Mark ${esc(p.name)} as not a duplicate">Not a duplicate</button>`:''}</article>`;
+  return `<article class="photo-card ${p.matching?'':'context'} ${selected.has(p.id)?'selected':''} ${active?.id===p.id?'active':''} ${p.marked?'removal-marked':''}" data-id="${p.id}" data-day="${esc(p.day||v.date||'unknown')}"><button class="open-photo" data-open="${p.id}" title="Double-click for large preview" aria-label="Open ${esc(p.name)}"><span class="card-preview">${p.state==='present'&&!p.error?`<img src="${thumb(p)}" alt="" loading="lazy" decoding="async">`:`<span class="thumb-fallback">${esc(p.state==='present'?'Preview unavailable':status)}</span>`}${p.media_type==='video'?`<span class="video-marker${duration?'':' no-duration'}" title="${duration?'Video · '+esc(duration):'Video'}"><span aria-hidden="true">▶</span> <span class="video-duration">${esc(duration||'Video')}</span></span>`:''}</span><span class="photo-info"><strong class="photo-name">${esc(p.name)}</strong><span class="photo-date"><span class="photo-compact-date">${esc(v.date||'Unknown date')}${v.city||v.country?' · '+esc(v.city||v.country):''}</span><span class="photo-full-date">${esc(galleryDateLabel(v.date))}${v.time?' · '+esc(v.time):''}</span></span>${place?`<span class="photo-place">${esc(place)}</span>`:''}<small class="photo-folder">${esc(p.folder==='.'?'':p.folder)}</small><small class="photo-specifications">${esc(specifications)}</small>${encoding?`<small class="photo-encoding">${esc(encoding)}</small>`:''}${gps?`<small class="photo-gps">${gps.map(n=>n.toFixed(5)).join(', ')}</small>`:''}${camera?`<small class="photo-camera">${esc(camera)}</small>`:''}${p.values.note?`<small class="photo-note">${esc(p.values.note)}</small>`:''}<span class="photo-statuses">${!p.matching?'<span class="badge context-badge">Other</span>':''}${status?`<span class="badge ${p.error?'error-badge':''}">${esc(status)}</span>`:''}${p.storage==='XMP'?'<span class="badge">XMP companion</span>':''}</span></span></button><label class="photo-check"><input type="checkbox" data-select="${p.id}" aria-label="Select ${esc(p.name)}" ${selected.has(p.id)?'checked':''}></label><button class="card-removal" ${removalPendingIds.has(p.id)||busy()?'disabled':''} data-remove-item="${p.id}" title="${p.marked?'Undo removal':'Remove '+esc(p.name)}" aria-label="${p.marked?'Undo removal of':'Remove'} ${esc(p.name)}">${p.marked?'Undo':'Remove'}</button>${p.duplicate_groups?.length?`<button class="card-not-duplicate not-duplicate-action" data-reject-duplicate="${p.id}" ${busy()?'disabled':''} aria-label="Mark ${esc(p.name)} as not a duplicate">Not a duplicate</button>`:''}</article>`;
 }
 function galleryHeaderState(items,metadata){
   const matching=items.filter(p=>p.matching),count=Number(metadata?.matching??matching.length),selectedCount=Number(metadata?.selected??matching.filter(p=>selected.has(p.id)).length);
@@ -190,6 +190,20 @@ function galleryEventLabel(start,end){
   const a=start.slice(11,16),b=(end||start).slice(11,16);
   return `${galleryDateLabel(first)}${a&&b&&a!==b?' · '+a+'–'+b:''}`;
 }
+// Month indicator: the month of the first card in view, updated while scrolling.
+function galleryMonthLabel(day){
+  if(!day||day==='unknown')return 'Unknown date';
+  const value=new Date(day.slice(0,10)+'T12:00:00');
+  return Number.isNaN(value.valueOf())?day:value.toLocaleDateString(undefined,{month:'long',year:'numeric'});
+}
+let galleryMonthFrame=0;
+function updateGalleryMonth(){
+  galleryMonthFrame=0;const node=$('photos'),label=$('gridMonth');if(!node?.getBoundingClientRect||!label)return;
+  const top=node.getBoundingClientRect().top,card=[...node.querySelectorAll('.photo-card')].find(n=>n.getBoundingClientRect().bottom>top+1);
+  label.hidden=!card;if(!card)return;
+  const text=galleryMonthLabel(card.dataset.day);if(label.textContent!==text)label.textContent=text;
+}
+function scheduleGalleryMonth(){if(!galleryMonthFrame)galleryMonthFrame=requestAnimationFrame(updateGalleryMonth);}
 function renderGallery() {
   const scroll=$('photos').scrollTop,items=result.items;
   if(galleryAnchor&&galleryAnchor.key!==gallerySelectionKey())galleryAnchor=null;
@@ -222,7 +236,7 @@ function renderGallery() {
   $('photos').innerHTML=output;
   for(const node of $('photos').querySelectorAll('[data-partial="true"]'))node.indeterminate=true;
   for(const img of $('photos').querySelectorAll('img'))img.onerror=()=>{const node=document.createElement('span');node.className='thumb-fallback';node.textContent='Preview unavailable';img.replaceWith(node);};
-  $('photos').scrollTop=scroll;$('emptyResults').hidden=!!result.total;
+  $('photos').scrollTop=scroll;$('emptyResults').hidden=!!result.total;updateGalleryMonth();
   $('previous').disabled=q.offset===0;$('next').disabled=q.offset+q.limit>=result.total;
   const first=result.total?q.offset+1:0,last=Math.min(result.total,q.offset+items.length);
   $('pageLabel').textContent=`${first}–${last} / ${result.total}`;
@@ -725,6 +739,7 @@ let galleryPreviewClick=null;
 function cancelGalleryPreviewClick(){if(!galleryPreviewClick)return;clearTimeout(galleryPreviewClick.timer);galleryPreviewClick.node?.classList.remove('preview-pending');galleryPreviewClick=null;}
 async function enlargeGridItem(id){const photo=(await itemsFor([id]))[0];if(photo)showMedia(photo);}
 document.addEventListener('click',event=>{if(!event.target.closest('#photos [data-open]'))cancelGalleryPreviewClick();},true);
+$('photos').addEventListener('scroll',scheduleGalleryMonth,{passive:true});
 $('photos').addEventListener('dblclick',event=>{
   const id=event.target.closest('[data-open]')?.dataset.open;if(!id||event.shiftKey)return;
   event.preventDefault();cancelGalleryPreviewClick();navigate(()=>enlargeGridItem(id),'large-preview');
