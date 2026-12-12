@@ -6,7 +6,7 @@
 - [ ] **Year filters with context:** Keep year selection available when “Show context” is enabled, so users can narrow both matching items and their surrounding context to selected years.
 - [ ] **Copy metadata from a file:** Let users copy selected fields (date, time, and/or location) from one chosen file to multiple selected files, with a clear preview of which values will be applied before saving.
 - [ ] **Updating indicator:** Make view refreshes clearly visible with a persistent, lightweight status/progress indicator, without opening a blocking dialog or disabling unrelated controls.
-- [ ] **Recent map searches:** Keep recent searched locations as quick jump-to buttons on the map, so users can return to places without searching again.
+- [x] **Recent map searches:** Keep recent searched locations as quick jump-to buttons on the map, so users can return to places without searching again.
 - [ ] **Drop photos on the map:** Let users drag one or more selected photos/videos onto a map point to set their location, with a clear preview of the affected items before saving.
 - [x] **Video duration in grid:** Show each video's duration on its grid card, formatted compactly and without obscuring the thumbnail or filename.
 - [ ] **mDNS/local address:** Allow access through a friendly local hostname (for example, `photoreview.local`) in addition to the IP address, with clear startup status and graceful fallback when mDNS is unavailable.

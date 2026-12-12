@@ -79,7 +79,7 @@ function syncViewControls() {
 function remember() { if(state?.project)localStorage.setItem('workspace:'+state.project.id,JSON.stringify({q,view,layout:workspaceLayout?.snapshot()})); }
 function restoreView() { let preferences;try{const value=JSON.parse(localStorage.getItem('workspace:'+state.project.id)||'null');if(value){q=value.q;view=value.view||'map';preferences=value.layout;}}catch{}q.offset=0;workspaceLayout?.restore(preferences);syncControls(); }
 async function refresh(load=false) {
-  const previous=state?.project?.id;state=await api('/api/state');token=state.token;$('appVersion').textContent=state.version?'Photo Review '+state.version:'';
+  const previous=state?.project?.id;state=await api('/api/state');token=state.token;renderRecentPlaces();$('appVersion').textContent=state.version?'Photo Review '+state.version:'';
   const project=state.project;
   for(const id of ['libraryButton','analyze','reviewChanges','recoveryButton','savedViewsButton','duplicateDecisionsButton','completionButton'])$(id).hidden=!project;
   $('recentSection').hidden=!state.recent.length;
@@ -695,7 +695,31 @@ let searchPin;
 const placeSearch=PhotoPlaceSearch.install({form:$('placeSearchForm'),input:$('placeSearch'),results:$('placeResults'),
   context:()=>state?.project?.id,localPlaces:()=>[...(state?.project?.settings.places||[]),...placeData.map(p=>({...p,name:p.name+(p.country?', '+p.country:''),zoom:12}))],
   search:async(query,signal,offline)=>{const response=await fetch('/api/places/search',{method:'POST',signal,headers:{'Content-Type':'application/json','X-PhotoReview-Token':token},body:JSON.stringify({project_id:state.project.id,query,offline,language:navigator.language.split('-')[0]})});const value=await response.json();if(!response.ok)throw new Error(value.error||'Search failed');return value;},
-  onChoose:p=>{searchPin?.remove();map.setView([p.latitude,p.longitude],p.zoom||14,{animate:false});searchPin=createLocationPin([p.latitude,p.longitude]);searchPin.getElement().title=p.name;}
+  onChoose:p=>goToPlace(p)
+});
+// Recent map searches: quick jump-to buttons, stored per project, newest first.
+function goToPlace(p){searchPin?.remove();map.setView([p.latitude,p.longitude],p.zoom||14,{animate:false});searchPin=createLocationPin([p.latitude,p.longitude]);searchPin.getElement().title=p.name;rememberPlace(p);}
+function recentPlaces(){return state?.project?.settings?.recent_places||[];}
+function recentPlaceLabel(name){const first=name.split(',')[0].trim();return /^[\d\s.,;+-]+$/.test(name)||!first?name:first;}
+function renderRecentPlaces(){
+  const list=recentPlaces().slice(0,5),box=$('recentPlaces');box.hidden=!list.length;$('mapPanel').classList.toggle('has-recent-places',list.length>0);
+  box.innerHTML=list.map((p,i)=>`<button type="button" data-recent-place="${i}" title="Go to ${esc(p.name)}" aria-label="Go to ${esc(p.name)}">${esc(recentPlaceLabel(p.name))}</button>`).join('')+(list.length?'<button type="button" class="recent-clear" data-clear-recent title="Clear recent searches" aria-label="Clear recent searches">×</button>':'');
+}
+function rememberPlace(p){
+  const latitude=Number(p.latitude),longitude=Number(p.longitude);if(!state?.project||!p.name||!Number.isFinite(latitude)||!Number.isFinite(longitude))return;
+  const place={name:String(p.name).slice(0,250),latitude,longitude,...(Number.isInteger(p.zoom)&&p.zoom>=1&&p.zoom<=19?{zoom:p.zoom}:{})};
+  const key=x=>x.name.toLocaleLowerCase()+':'+x.latitude.toFixed(4)+':'+x.longitude.toFixed(4);
+  saveRecentPlaces([place,...recentPlaces().filter(x=>key(x)!==key(place))].slice(0,8));
+}
+function saveRecentPlaces(list){
+  const project=state.project;project.settings={...project.settings,recent_places:list};renderRecentPlaces();
+  // Best effort and silent: a busy project keeps the list for this session only.
+  fetch('/api/preferences',{method:'POST',headers:{'Content-Type':'application/json','X-PhotoReview-Token':token},body:JSON.stringify({project_id:project.id,settings:{recent_places:list}})}).catch(()=>{});
+}
+$('recentPlaces').addEventListener('click',event=>{
+  const index=event.target.closest('[data-recent-place]')?.dataset.recentPlace;
+  if(event.target.closest('[data-clear-recent]')){saveRecentPlaces([]);return;}
+  if(index!==undefined){placeSearch.close();goToPlace(recentPlaces()[Number(index)]);}
 });
 let galleryPreviewClick=null;
 function cancelGalleryPreviewClick(){if(!galleryPreviewClick)return;clearTimeout(galleryPreviewClick.timer);galleryPreviewClick.node?.classList.remove('preview-pending');galleryPreviewClick=null;}

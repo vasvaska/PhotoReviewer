@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import sqlite3
@@ -281,7 +282,7 @@ class Project:
 
     def save_preferences(self, settings=None, views=None):
         if settings is not None:
-            if not isinstance(settings, dict) or set(settings) - {"online_maps", "page_size", "sort", "places"}:
+            if not isinstance(settings, dict) or set(settings) - {"online_maps", "page_size", "sort", "places", "recent_places"}:
                 raise ValueError("Unknown setting")
             if 'places' in settings:
                 if not isinstance(settings['places'], list) or len(settings['places']) > 200:
@@ -292,6 +293,21 @@ class Project:
                     from .preservation.gps_metadata import validate
                     coordinates = {key: str(place.get(key, '')) for key in ('latitude', 'longitude')}
                     validate(coordinates)
+            if 'recent_places' in settings:
+                # Map search history: quick jump-to buttons, newest first.
+                if not isinstance(settings['recent_places'], list) or len(settings['recent_places']) > 10:
+                    raise ValueError('Provide up to 10 recent places')
+                for place in settings['recent_places']:
+                    if not isinstance(place, dict) or set(place) - {'name', 'latitude', 'longitude', 'zoom'}:
+                        raise ValueError('Invalid recent place')
+                    if not isinstance(place.get('name'), str) or not 1 <= len(place['name']) <= 250:
+                        raise ValueError('Name this recent place')
+                    if 'zoom' in place and (type(place['zoom']) is not int or not 1 <= place['zoom'] <= 19):
+                        raise ValueError('Invalid recent place zoom')
+                    for key, limit in (('latitude', 90), ('longitude', 180)):
+                        value = place.get(key)
+                        if type(value) not in (int, float) or not math.isfinite(value) or abs(value) > limit:
+                            raise ValueError('Invalid recent place ' + key)
             if "online_maps" in settings and type(settings["online_maps"]) is not bool:
                 raise ValueError("online_maps must be true or false")
             if "page_size" in settings and settings["page_size"] not in (24, 48, 96, 192):
