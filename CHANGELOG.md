@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tools/validate_release.py` accepts both manifest layouts.
 - `photoreview.__version__` is now `1.0.0`.
 
+### Changed
+- Video duration in grid: compact grid cards now show the duration (for example `▶ 2:05`) in the thumbnail's bottom-right corner instead of a bare ▶ icon. Videos with no known duration keep a plain ▶ marker.
+
 ## [1.0.0] - 2026-12-08
 
 ### Added
