@@ -8,7 +8,7 @@ let mode = '', selected = new Map(), cache = new Map(), result, batch, compariso
 let sequence = 0, polling = false, lastJob = '', leaveResolve, returnFocus;
 let q = {scope:{folder:'',from:'',to:'',undated:true},filters:{queue:'needs'},context:false,sort:'date',offset:0,limit:48,page_size:'auto',gap:24};
 let view = 'map', needsFit = true, mapTimer, searchTimer, toastTimer, synchronizing = false;
-let batchProposals=new Map(),usingSuggestions=false,renamingView=null;
+let batchProposals=new Map(),usingSuggestions=false,usingCopy=false,renamingView=null;
 let streetLayer, offlineGeography, streetFailures=0,streetLoads=0,streetActive=false,mapPreference=localStorage.getItem('map-detail')||'auto';
 const removalPendingIds=new Set();let removalSequence=0;
 let workspaceLayout;
@@ -453,15 +453,59 @@ function updateDirty() { dirty=active&&JSON.stringify(editorValues())!==JSON.str
 function closeEditor() { $('inspector').hidden=true;active=null;dirty=false;inspectorMode();focusPin?.remove();returnFocus?.focus?.();map?.invalidateSize(false);if(result)renderGallery();renderSelection(); }
 async function openBatch(items, preset={}) {
   batch=items;$('batchTitle').textContent=`Edit ${items.length} ${items.length===1?'item':'items'}`;
-  usingSuggestions=false;batchProposals=new Map();$('batchFields').hidden=false;$('batchTargetDetails').open=false;
+  usingSuggestions=false;usingCopy=false;batchProposals=new Map();$('batchFields').hidden=false;$('batchTargetDetails').open=false;
   for(const p of items){const changes={};for(const key of Object.keys(fields)){if(p.values[key])continue;const values=[...new Set(p.evidence.map(c=>c.values[key]).filter(Boolean))];if(values.length===1)changes[key]=values[0];}
     if('time'in changes&&!('date'in changes)&&!p.values.date)delete changes.time;
     if(('latitude'in changes)!==('longitude'in changes)){delete changes.latitude;delete changes.longitude;}
     if(Object.keys(changes).length&&p.editing_supported&&!p.error)batchProposals.set(p.id,changes);}
   $('batchSuggestions').hidden=!batchProposals.size;$('batchSuggestions').textContent=`Use suggestions · ${batchProposals.size}`;
   $('batchFields').innerHTML=Object.keys(fields).map(k=>`<div class="batch-row"><label for="batch-${k}">${fields[k]}</label><select data-batch-mode="${k}" aria-label="${fields[k]} action"><option value="keep">Keep</option><option value="set" ${k in preset?'selected':''}>Set</option><option value="clear">Clear</option></select><input id="batch-${k}" type="${inputType(k)}" ${inputAttrs(k)} value="${esc(preset[k]||'')}" ${k in preset?'':'disabled'} aria-label="${fields[k]} value"></div>`).join('');
-  $('batchTargetsLabel').textContent=`Targets · ${items.length}`;$('batchTargets').className='target-list';$('batchTargets').innerHTML=items.map(p=>`<div>${esc(p.rel)}</div>`).join('');
+  $('batchCopy').hidden=items.length<2;
+  const source=items.find(p=>p.id===active?.id)||items.find(p=>COPY_GROUPS.some(g=>copyValue(p,g)))||items[0];
+  $('batchCopySource').innerHTML=items.map(p=>`<option value="${esc(p.id)}" ${p===source?'selected':''}>${esc(p.name||p.rel)}</option>`).join('');
+  renderBatchMode();
   $('batchDialog').showModal();
+}
+// Copy metadata from one file: groups of fields that are copied together.
+const COPY_GROUPS=[{key:'date',label:'Date',fields:['date']},{key:'time',label:'Time',fields:['time']},
+  {key:'location',label:'Location',fields:['latitude','longitude']},{key:'place',label:'Place & country',fields:['city','country']}];
+function copyValue(p,group){return group.fields.some(k=>p.values[k]);}
+function copySource(){return batch.find(p=>p.id===$('batchCopySource').value)||batch[0];}
+function copyPlan(){
+  const source=copySource(),groups=COPY_GROUPS.filter(g=>document.querySelector(`[data-copy-field="${g.key}"]`)?.checked&&copyValue(source,g));
+  const keys=groups.flatMap(g=>g.fields);
+  return {source,keys,targets:batch.filter(p=>p.id!==source.id).map(p=>{
+    const changes={};for(const k of keys)if((p.values[k]||'')!==(source.values[k]||''))changes[k]=source.values[k]||'';
+    const blocked=!p.editing_supported||p.error;
+    return {item:p,changes,blocked};
+  })};
+}
+function copyPreview(target){
+  if(target.blocked)return '<strong class="copy-skip"> · Skipped: editing unavailable</strong>';
+  const entries=Object.entries(target.changes);
+  if(!entries.length)return '<span class="copy-same"> · Already matches</span>';
+  return ' · '+entries.map(([k,v])=>`<span class="copy-change">${esc(fields[k])}: <s>${esc(target.item.values[k]||'—')}</s> → <strong>${esc(v||'—')}</strong></span>`).join(' ');
+}
+function renderBatchMode(){
+  const n=batch.length;
+  $('batchFields').hidden=usingSuggestions||usingCopy;$('batchCopyPanel').hidden=!usingCopy;
+  $('batchSuggestions').textContent=usingSuggestions?'Edit fields':`Use suggestions · ${batchProposals.size}`;
+  $('batchCopy').textContent=usingCopy?'Edit fields':'Copy from a file…';$('batchCopy').setAttribute('aria-pressed',String(usingCopy));
+  $('batchTargetDetails').open=usingSuggestions||usingCopy;$('batchTargets').className='target-list';
+  if(usingCopy){
+    const source=copySource();
+    for(const g of COPY_GROUPS){const box=document.querySelector(`[data-copy-field="${g.key}"]`),has=copyValue(source,g);box.disabled=!has;box.closest('label').title=has?g.fields.map(k=>source.values[k]).filter(Boolean).join(', '):'Not set on this file';box.closest('label').classList.toggle('is-missing',!has);}
+    const plan=copyPlan(),changing=plan.targets.filter(t=>!t.blocked&&Object.keys(t.changes).length);
+    $('batchTitle').textContent=`Copy metadata · ${changing.length} of ${n-1}`;
+    $('batchCopySummary').textContent=!plan.keys.length?'Choose at least one field that is set on the source file.':
+      `${COPY_GROUPS.filter(g=>g.fields.some(k=>plan.keys.includes(k))).map(g=>g.label).join(', ')} from ${source.name||source.rel} → ${changing.length} ${changing.length===1?'file':'files'}. Review the changes below before saving.`;
+    $('batchTargetsLabel').textContent=`Changes · ${changing.length}`;
+    $('batchTargets').innerHTML=`<div class="copy-source"><strong>Source</strong> · ${esc(source.rel)}</div>`+plan.targets.map(t=>`<div>${esc(t.item.rel)}${copyPreview(t)}</div>`).join('');
+    return;
+  }
+  $('batchTitle').textContent=usingSuggestions?`Accept suggestions · ${batchProposals.size} of ${n}`:`Edit ${n} ${n===1?'item':'items'}`;
+  $('batchTargetsLabel').textContent=`Targets · ${n}`;
+  $('batchTargets').innerHTML=batch.map(p=>`<div>${esc(p.rel)}${usingSuggestions?'<strong> · '+esc(batchProposals.has(p.id)?textValues(batchProposals.get(p.id)):'Skipped')+'</strong>':''}</div>`).join('');
 }
 let comparisonView=null;
 async function compare(items, group=null) {
@@ -805,11 +849,15 @@ bind('acceptReplacement',async()=>{const photo=(await api(url('/api/photos',{q:a
 bind('savePlace',async()=>{const values=editorValues();if(!values.city)throw new Error('Set a place name first');const places=state.project.settings.places||[];const place={name:values.city,country:values.country,latitude:values.latitude,longitude:values.longitude};await api('/api/preferences',{settings:{places:[...places.filter(p=>p.name!==place.name),place]}});await refresh();notify('Place saved');});
 $('batchFields').onchange=event=>{const key=event.target.dataset.batchMode;if(key)$('batch-'+key).disabled=event.target.value!=='set';};
 $('batchDialog').addEventListener('close',()=>{pickPin?.remove();pickPin=null;pickedTargets=null;if(active)focusItem(active,false);});
-bind('batchSuggestions',()=>{usingSuggestions=!usingSuggestions;$('batchFields').hidden=usingSuggestions;$('batchTargetDetails').open=usingSuggestions;
-  $('batchSuggestions').textContent=usingSuggestions?'Edit fields':`Use suggestions · ${batchProposals.size}`;
-  $('batchTitle').textContent=usingSuggestions?`Accept suggestions · ${batchProposals.size} of ${batch.length}`:`Edit ${batch.length} items`;
-  $('batchTargets').innerHTML=batch.map(p=>`<div>${esc(p.rel)}${usingSuggestions?'<strong> · '+esc(batchProposals.has(p.id)?textValues(batchProposals.get(p.id)):'Skipped')+'</strong>':''}</div>`).join('');});
+bind('batchSuggestions',()=>{usingSuggestions=!usingSuggestions;usingCopy=false;renderBatchMode();});
+bind('batchCopy',()=>{usingCopy=!usingCopy;usingSuggestions=false;renderBatchMode();});
+$('batchCopyPanel').onchange=()=>renderBatchMode();
 $('batchForm').onsubmit=event=>{event.preventDefault();action(async()=>{const changes={};for(const node of document.querySelectorAll('[data-batch-mode]'))if(node.value!=='keep')changes[node.dataset.batchMode]=node.value==='clear'?'':$('batch-'+node.dataset.batchMode).value;
+  if(usingCopy){const plan=copyPlan();if(!plan.keys.length)throw new Error('Choose a field to copy');
+    const updates=plan.targets.filter(t=>!t.blocked&&Object.keys(t.changes).length).map(t=>({id:t.item.id,version:t.item.version,changes:t.changes}));
+    if(!updates.length)throw new Error('Every selected file already has these values');
+    await api('/api/review/save',{updates});$('batchDialog').close();if(active){active=(await itemsFor([active.id]))[0];renderEditor();}await loadWorkspace();
+    notify(`Copied to ${updates.length} ${updates.length===1?'file':'files'}`);return;}
   if(!usingSuggestions&&('latitude'in changes||'longitude'in changes)){if(!('latitude'in changes&&'longitude'in changes))throw new Error('Set or clear both coordinates');}
   const updates=usingSuggestions?batch.filter(p=>batchProposals.has(p.id)).map(p=>({id:p.id,version:p.version,changes:batchProposals.get(p.id)})):batch.map(p=>({id:p.id,version:p.version,changes}));
   await api('/api/review/save',{updates});$('batchDialog').close();if(active){active=(await itemsFor([active.id]))[0];renderEditor();}await loadWorkspace();notify('Saved');});};
