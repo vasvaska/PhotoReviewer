@@ -31,8 +31,25 @@ class TimelineTests(unittest.TestCase):
         result=library.query(self.project,dict(scope={'folder':'Trip'},filters={'queue':'all','year':'unknown'}))
         self.assertEqual([p['id'] for p in result['items']],[unknown])
         self.assertEqual([(y['year'],y['total']) for y in result['timeline']],[('2020',1),('2021',1),('unknown',1)])
+        # Context stays inside the selected year.
         context=library.query(self.project,dict(scope={'folder':'Trip'},filters={'queue':'all','year':'2020'},context=True))
-        self.assertEqual((context['matching'],context['other'],context['total']),(1,2,3))
+        self.assertEqual((context['matching'],context['other'],context['total']),(1,0,1))
+        everything=library.query(self.project,dict(scope={'folder':'Trip'},filters={'queue':'all'},context=True))
+        self.assertEqual((everything['matching'],everything['other'],everything['total']),(3,0,3))
+
+    def test_year_filter_narrows_matching_items_and_their_context(self):
+        keep=self.record('vienna-a.jpg','2020:06:15 12:00:00');other_2020=self.record('graz.jpg','2020:07:01 12:00:00')
+        self.record('vienna-b.jpg','2021:06:15 12:00:00');self.record('linz.jpg','2021:06:16 12:00:00');self.record('undated.jpg')
+        request=dict(scope={'folder':'Trip'},filters={'queue':'all','search':'vienna','year':'2020'},context=True)
+        result=library.query(self.project,request)
+        self.assertEqual({p['id']:p['matching'] for p in result['items']},{keep:True,other_2020:False})
+        self.assertEqual((result['matching'],result['other'],result['total']),(1,1,2))
+        self.assertEqual(sum(m['count'] for m in result['markers']),0)
+        unknown=library.query(self.project,{**request,'filters':{'queue':'all','search':'vienna','year':'unknown'}})
+        self.assertEqual([p['name'] for p in unknown['items']],['undated.jpg'])
+        self.assertEqual([y['year'] for y in result['timeline']],['2020','2021','unknown'],'Every year stays selectable with context on')
+        no_year=library.query(self.project,{**request,'filters':{'queue':'all','search':'vienna'}})
+        self.assertEqual((no_year['matching'],no_year['other'],no_year['total']),(2,3,5))
 
     def test_removal_queue_is_excluded_from_context_map_and_selection_until_undo(self):
         first=self.record('a.jpg','2020:06:15 12:00:00')
@@ -81,12 +98,14 @@ class TimelineTests(unittest.TestCase):
         ids=[self.record(f'{i:03}.jpg','2020:06:15 12:00:00') for i in range(60)]
         result=library.range_selection(self.project,dict(filters={'queue':'all'},sort='filename',anchor=ids[2],id=ids[55]))
         self.assertEqual(len(result['items']),54)
-        other=self.record('040-context.jpg','2021:06:15 12:00:00')
-        request=dict(filters={'queue':'all','year':'2020'},sort='filename',anchor=ids[0],id=ids[-1])
+        other=self.record('040-context.gif','2020:06:15 12:00:00')
+        later=self.record('041-other-year.gif','2021:06:15 12:00:00')
+        request=dict(filters={'queue':'all','year':'2020','media':'photo'},sort='filename',anchor=ids[0],id=ids[-1])
         self.assertNotIn(other,{p['id'] for p in library.range_selection(self.project,request)['items']})
         with_context=library.range_selection(self.project,{**request,'context':True})
         self.assertIn(other,{p['id'] for p in with_context['items']})
         self.assertFalse(next(p for p in with_context['items'] if p['id']==other)['matching'])
+        self.assertNotIn(later,{p['id'] for p in with_context['items']},'Context outside the selected year is not in the range')
 
     def test_larger_pages_and_date_only_precision(self):
         for i in range(400):self.record(f'{i:03}.jpg','2020:06:15')

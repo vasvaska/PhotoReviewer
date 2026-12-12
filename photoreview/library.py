@@ -248,7 +248,8 @@ def in_scope(photo, scope):
     return True
 
 
-def matches(photo, filters):
+def in_period(photo, filters):
+    """Time filters (year, day, period); context items honour these too."""
     values = photo['values']
     year = filters.get('year')
     if year == 'unknown' and values['date']:
@@ -265,6 +266,13 @@ def matches(photo, filters):
         stamp = media_stamp(photo)
         if stamp is None or not period[0] <= stamp <= period[1]:
             return False
+    return True
+
+
+def matches(photo, filters):
+    if not in_period(photo, filters):
+        return False
+    values = photo['values']
     query = str(filters.get('search', '')).casefold().strip()
     if query and query not in (' '.join([photo['rel'], *map(str, values.values())])).casefold():
         return False
@@ -364,7 +372,7 @@ def query(project, request):
     match_ids = {p['id'] for p in scoped if matches(p, filters)}
     selected = set(request.get('selected', []))
     context = bool(request.get('context'))
-    displayed = [p for p in scoped if context or p['id'] in match_ids]
+    displayed = [p for p in scoped if p['id'] in match_ids or context and in_period(p, filters)]
     displayed = sort_media(displayed, request.get('sort', 'date'))
     grouping, periods, day_counts = time_groups(displayed, match_ids, selected, request.get('gap', 24))
     limit = min(768, max(1, int(request.get('limit', 48))))
@@ -406,7 +414,7 @@ def query(project, request):
     coordinates = [point(p) for p in scoped if point(p)]
     others = {p['id'] for p in scoped if p['id'] not in match_ids}
     visible = {p['id'] for p in displayed}
-    return dict(items=items, total=len(displayed), matching=len(match_ids), other=len(scoped) - len(match_ids),
+    return dict(items=items, total=len(displayed), matching=len(match_ids), other=sum(p['id'] not in match_ids and in_period(p, filters) for p in scoped),
                 timeline=timeline, periods=periods, day_counts=day_counts, offset=offset, limit=limit,
                 selected_other=len(selected & others), selected_hidden=len(selected - visible),
                 no_location=sum(point(p) is None for p in displayed), queues=queues, markers=list(clusters.values()),
@@ -416,8 +424,9 @@ def query(project, request):
 
 def cluster(project, request):
     scoped = [p for p in view_records(project) if in_queue(p, request.get('filters', {})) and in_scope(p, request.get('scope', {})) and in_box(p, request['box'])]
-    return {'items': [{**public(p), 'matching': matches(p, request.get('filters', {}))} for p in scoped
-                      if request.get('context') or matches(p, request.get('filters', {}))][:192]}
+    filters = request.get('filters', {})
+    return {'items': [{**public(p), 'matching': matches(p, filters)} for p in scoped
+                      if matches(p, filters) or request.get('context') and in_period(p, filters)][:192]}
 
 
 def validate(changes):
@@ -474,7 +483,7 @@ def range_selection(project, request):
     scoped = [p for p in view_records(project) if in_queue(p, request.get('filters', {})) and in_scope(p, request.get('scope', {}))]
     filters = request.get('filters', {})
     matching = {p['id'] for p in scoped if matches(p, filters)}
-    displayed = sort_media([p for p in scoped if request.get('context') or p['id'] in matching], request.get('sort', 'date'))
+    displayed = sort_media([p for p in scoped if p['id'] in matching or request.get('context') and in_period(p, filters)], request.get('sort', 'date'))
     positions = {p['id']: i for i, p in enumerate(displayed)}
     anchor, target = request.get('anchor'), request.get('id')
     if anchor not in positions or target not in positions:
