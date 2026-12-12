@@ -576,6 +576,51 @@ function renderComparison(){
 function updateComparisonTargets(){
   for(const input of $('compareDialog').querySelectorAll('[data-compare-target]'))input.checked=comparison.targets.has(input.dataset.compareTarget);
   const count=comparison.targets.size;$('compareTargetCount').textContent=comparison.group?`${count} ${count===1?'copy':'copies'} selected for removal`:'';
+  renderComparisonDecision();
+}
+// Duplicate decision overview: keeper, copies queued for removal, conflicts, per-item unqueue.
+function comparisonRoles(){
+  const {items,source,targets,group}=comparison,saved=new Set(group?.decision?.remove||[]);
+  return items.map(p=>{
+    const keeper=p.id===source,remove=!keeper&&targets.has(p.id),queued=saved.has(p.id)||p.marked;
+    const role=keeper?'keeper':remove?(saved.has(p.id)?'queued':'pending'):'kept';
+    return {item:p,keeper,remove,queued,saved:saved.has(p.id),marked:!!p.marked,role};
+  });
+}
+function comparisonConflict(){
+  const roles=comparisonRoles(),keeper=roles.find(r=>r.keeper);
+  if(!keeper?.marked)return null;
+  const alternative=roles.find(r=>!r.keeper&&!r.marked&&!r.saved);
+  return {keeper:keeper.item,alternative:alternative?.item||null};
+}
+function renderComparisonDecision(){
+  const panel=$('compareDecision');if(!comparison?.group){panel.hidden=true;panel.replaceChildren();$('keepVersion').disabled=busy();return;}
+  const label={keeper:'Keeper',queued:'Queued for removal',pending:'Will be queued for removal',kept:'Kept'};
+  const conflict=comparisonConflict(),roles=comparisonRoles(),disabled=busy()?'disabled':'';
+  panel.hidden=false;
+  panel.innerHTML=(conflict?`<div class="decision-conflict" role="alert"><strong>${esc(conflict.keeper.name)}</strong> is the keeper but is in the removal queue. <button type="button" data-decision-unqueue="${conflict.keeper.id}" ${disabled}>Unqueue ${esc(conflict.keeper.name)}</button>${conflict.alternative?`<button type="button" data-decision-keeper="${conflict.alternative.id}">Keep ${esc(conflict.alternative.name)} instead</button>`:'<span>No other copy is available to keep.</span>'}</div>`:'')+
+    `<ul class="decision-list">${roles.map(r=>`<li class="decision-row role-${r.role}${r.item.id===comparison.candidate?' is-candidate':''}" data-decision-id="${r.item.id}"><img src="${thumb(r.item)}" alt="" loading="lazy"><span class="decision-name" title="${esc(r.item.rel)}">${esc(r.item.name)}</span><span class="decision-badge decision-role">${label[r.role]}</span>${r.marked&&r.role!=='queued'?'<span class="decision-badge is-warning">In removal queue</span>':''}<span class="decision-controls">${r.keeper?'':`<button type="button" data-decision-keeper="${r.item.id}">Make keeper</button><label class="check"><input type="checkbox" data-compare-target="${r.item.id}" ${r.remove?'checked':''}> Remove</label>`}${r.queued?`<button type="button" data-decision-unqueue="${r.item.id}" ${disabled}>Unqueue</button>`:''}<button type="button" class="not-duplicate-action" data-decision-not-duplicate="${r.item.id}" ${disabled}>Not a duplicate</button></span></li>`).join('')}</ul>`;
+  $('keepVersion').disabled=busy()||!!conflict;$('keepVersion').title=conflict?`Unqueue ${conflict.keeper.name} or choose another keeper first`:'';
+}
+function chooseComparisonKeeper(id){
+  if(!comparison.items.some(p=>p.id===id)||id===comparison.source)return;
+  const previous=comparison.source;comparison.source=id;comparison.targets.delete(id);comparison.targets.add(previous);
+  if(comparison.candidate===id)comparison.candidate=previous;renderComparison();
+}
+async function refreshComparison(){
+  const {group}=comparison;
+  const fresh=group?await api(url('/api/duplicate',{id:group.id})):null,items=(fresh?.items||await itemsFor(comparison.items.map(p=>p.id))).filter(p=>!p.removed);
+  if(items.length<2){$('compareDialog').close();return;}
+  const ids=new Set(items.map(p=>p.id));comparison.items=items;comparison.group=fresh||group;
+  if(!ids.has(comparison.source))comparison.source=items[0].id;
+  if(!ids.has(comparison.candidate)||comparison.candidate===comparison.source)comparison.candidate=items.find(p=>p.id!==comparison.source).id;
+  comparison.targets=new Set([...comparison.targets].filter(id=>ids.has(id)&&id!==comparison.source));
+  renderComparison();
+}
+async function unqueueComparisonItem(id){
+  const photo=comparison.items.find(p=>p.id===id);if(!photo)return;
+  await api('/api/changes/cancel',{id,version:photo.version,kind:'remove'});
+  comparison.targets.delete(id);await refreshComparison();await loadWorkspace();notify(`${photo.name} is no longer queued for removal`);
 }
 function comparisonChange(event){
   if(event.target.name==='comparisonSource'){
@@ -910,9 +955,16 @@ bind('compareDetails',()=>{const show=$('compareDialog').classList.toggle('show-
 bind('compareSideBySide',()=>setComparisonLayout(false));bind('compareBlink',()=>setComparisonLayout(true));bind('compareSwap',switchComparisonImage);
 bind('comparePrevious',()=>nextComparison(-1));bind('compareNext',()=>nextComparison(1));
 $('compareDialog').addEventListener('keydown',event=>{if(event.code==='Space'&&$('compareDialog').classList.contains('is-blink')&&(event.target.closest('.compare-preview')||event.target===$('compareDialog'))){event.preventDefault();switchComparisonImage();}});
-$('compareDialog').addEventListener('close',()=>{comparisonView?.destroy();comparisonView=null;$('compareItems').replaceChildren();$('compareRail').replaceChildren();});
+$('compareDialog').addEventListener('close',()=>{comparisonView?.destroy();comparisonView=null;$('compareItems').replaceChildren();$('compareRail').replaceChildren();$('compareDecision').replaceChildren();});
 bind('copyLocation',()=>copyComparison(['city','country','latitude','longitude']));bind('copyDate',()=>copyComparison(['date','time']));
-bind('keepVersion',async()=>{const remove=[...comparison.targets];await api('/api/duplicates/keep',{group:comparison.group.id,signature:comparison.group.signature,keeper:comparison.source,remove});$('compareDialog').close();await loadWorkspace();notify('Duplicate choice saved');});
+$('compareDecision').onchange=comparisonChange;
+$('compareDecision').addEventListener('click',event=>{
+  const keeper=event.target.closest('[data-decision-keeper]')?.dataset.decisionKeeper;if(keeper){chooseComparisonKeeper(keeper);return;}
+  const unqueue=event.target.closest('[data-decision-unqueue]')?.dataset.decisionUnqueue;if(unqueue){navigate(()=>unqueueComparisonItem(unqueue),'unqueue-'+unqueue);return;}
+  const reject=event.target.closest('[data-decision-not-duplicate]')?.dataset.decisionNotDuplicate;if(reject){navigate(()=>markNotDuplicates(comparison.group,reject),'duplicate-review-'+reject);return;}
+  const row=event.target.closest('[data-decision-id]');if(row&&!event.target.closest('button,label,input'))chooseComparisonCandidate(row.dataset.decisionId);
+});
+bind('keepVersion',async()=>{if(comparisonConflict())throw new Error('Unqueue the keeper or choose another keeper first');const remove=[...comparison.targets];await api('/api/duplicates/keep',{group:comparison.group.id,signature:comparison.group.signature,keeper:comparison.source,remove});$('compareDialog').close();await loadWorkspace();notify('Duplicate choice saved');});
 const videoPlayback=PhotoVideoPlayer.install({video:$('videoPlayer'),dialog:$('mediaDialog'),status:$('videoStatus'),text:$('videoStatusText'),progress:$('videoProgress'),retry:$('retryVideo'),api,url,getProject:()=>state?.project?.id});
 let largePreviewView=null;
 function showMedia(photo){

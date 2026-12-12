@@ -106,6 +106,14 @@ editor exposes additional information without crowding the editing fields.
 
 Duplicate comparison suggests a keeper. **Keep this version** stages the checked
 copies for recoverable removal. Similar photos are candidates, not proof of equality.
+Below the images, a decision list shows every file in the group with its role:
+**Keeper**, **Will be queued for removal** (applies when you press **Keep this
+version**), **Queued for removal** (already saved), or **Kept**. Each row has
+**Make keeper**, a **Remove** checkbox, **Not a duplicate**, and **Unqueue** for
+anything already queued, so you can cancel a single removal before writing. If the
+keeper is also in the removal queue, a warning names the file and offers **Unqueue**
+or **Keep … instead** with another available copy. **Keep this version** stays
+disabled until that is resolved.
 The first release detects exact video copies; it does not compare different encodings.
 
 ## Write and recover

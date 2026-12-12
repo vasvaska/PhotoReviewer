@@ -1,6 +1,6 @@
 # ToDos
 
-- [ ] **More convenient duplicate removal:** Make “Not a duplicate” and keeper selection directly accessible in the comparison view. Show which file is the keeper and which files are queued for removal. When a queued removal conflicts with a keeper, name the affected file and offer controls to unqueue it or select another available keeper. Keep per-item cancellation available before final writing.
+- [x] **More convenient duplicate removal:** Make “Not a duplicate” and keeper selection directly accessible in the comparison view. Show which file is the keeper and which files are queued for removal. When a queued removal conflicts with a keeper, name the affected file and offer controls to unqueue it or select another available keeper. Keep per-item cancellation available before final writing.
 - [x] **Media type selection:** Remove the selected-type chip/pill after choosing a type. Put media type controls directly in the filter row, with choices for photos, videos, GIFs/animations, and other supported file types.
 - [ ] **Background action queue:** Run slow work (for example inventory scans, duplicate analysis, and bulk reviews) as queued background jobs so the interface stays responsive. Show queued/running/completed state and progress, and let users continue working while jobs run where safe.
 - [x] **Year filters with context:** Keep year selection available when “Show context” is enabled, so users can narrow both matching items and their surrounding context to selected years.
