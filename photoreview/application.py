@@ -5,6 +5,7 @@ import threading
 import re
 import uuid
 
+from . import __version__
 from .project import Project, atomic_json, now
 from .scanner import Scanner
 from .analysis import Analyzer
@@ -105,4 +106,5 @@ class Application:
     def state(self):
         return {"project": self.project.info() if self.project else None, "recent": self.recent(),
                 "job": (self.analyzer.status() if self.analyzer and self.analyzer.job_id else self.scanner.status() if self.scanner else None),
-                "operation": self.operations.status() if self.operations else None, "dependencies": dependencies()}
+                "operation": self.operations.status() if self.operations else None, "dependencies": dependencies(),
+                "version": __version__}

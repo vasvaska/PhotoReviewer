@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- The app version is shown in the startup console line, in `--version`, in
+  `/api/state`, at the bottom of the application menu, and in
+  `BUILD-MANIFEST.json`, which is now `{"version": ..., "files": {...}}`.
+  `tools/validate_release.py` accepts both manifest layouts.
+- `photoreview.__version__` is now `1.0.0`.
+
+## [1.0.0] - 2026-12-08
+
+### Added
+- Recovered baseline. It matches the portable build of 2026-12-08.
+
+### Notes
+- The original source tree was lost. This release's Python source was rebuilt
+  from the shipped bytecode and verified identical to it, module by module
+  (see `RECOVERY.md`). Comments and formatting were reconstructed. The
+  baseline still reported its old internal version `0.1.0`.
+
+[Unreleased]: https://github.com/vasvaska/PhotoReviewer/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/vasvaska/PhotoReviewer/releases/tag/v1.0.0

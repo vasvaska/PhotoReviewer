@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ import uuid
 import argparse
 
 ROOT = Path(__file__).resolve().parent.parent
+__version__ = re.search(r"__version__ = '([^']+)'", (ROOT / 'photoreview/__init__.py').read_text(encoding='utf8')).group(1)
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tools/build-deps'))
 from photoreview import runtime
@@ -108,7 +110,7 @@ def main():
         if item.is_file():
             with item.open('rb') as stream:
                 manifest[item.relative_to(folder).as_posix()] = hashlib.file_digest(stream, 'sha256').hexdigest()
-    (folder / 'BUILD-MANIFEST.json').write_text(json.dumps(manifest, indent=2), encoding='utf8')
+    (folder / 'BUILD-MANIFEST.json').write_text(json.dumps({'version': __version__, 'files': manifest}, indent=2), encoding='utf8')
     archive = ROOT / 'dist/PhotoReview-Windows-x64.zip'
     archive.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:

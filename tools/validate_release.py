@@ -7,6 +7,8 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
 folder=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ROOT/'dist/PhotoReview'
 manifest=json.loads((folder/'BUILD-MANIFEST.json').read_text(encoding='utf8'))
+# 1.0.0+ manifests are {'version': ..., 'files': {...}}; older ones are the bare file map.
+manifest=manifest.get('files',manifest) if isinstance(manifest.get('files'),dict) else manifest
 for relative,expected in manifest.items():
     with (folder/relative).open('rb') as stream:
         actual=hashlib.file_digest(stream,'sha256').hexdigest()

@@ -79,7 +79,7 @@ function syncViewControls() {
 function remember() { if(state?.project)localStorage.setItem('workspace:'+state.project.id,JSON.stringify({q,view,layout:workspaceLayout?.snapshot()})); }
 function restoreView() { let preferences;try{const value=JSON.parse(localStorage.getItem('workspace:'+state.project.id)||'null');if(value){q=value.q;view=value.view||'map';preferences=value.layout;}}catch{}q.offset=0;workspaceLayout?.restore(preferences);syncControls(); }
 async function refresh(load=false) {
-  const previous=state?.project?.id;state=await api('/api/state');token=state.token;
+  const previous=state?.project?.id;state=await api('/api/state');token=state.token;$('appVersion').textContent=state.version?'Photo Review '+state.version:'';
   const project=state.project;
   for(const id of ['libraryButton','analyze','reviewChanges','recoveryButton','savedViewsButton','duplicateDecisionsButton','completionButton'])$(id).hidden=!project;
   $('recentSection').hidden=!state.recent.length;
