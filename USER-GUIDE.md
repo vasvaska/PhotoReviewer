@@ -81,6 +81,12 @@ item or selection. The map and grid stay together. Hold for details, or right-cl
 to edit coordinates and other fields before saving. With the map focused, Enter
 uses its center; Shift+Enter opens details. Dragging still pans the map. The orange
 and white crosshair identifies the chosen or active item’s location.
+In **Map + photos**, you can also drag a card from the grid onto the map. If the card
+is selected, the whole selection moves with it. While you drag, the map is outlined
+and a pin follows the pointer. Dropping opens **Set location** with the coordinates
+filled in and an **Affected items** list showing each file's old and new values.
+Nothing is saved until you press **Save**, and you can adjust the coordinates
+first.
 Place search moves the map; choosing a city never silently assigns its center.
 Street tiles show roads, blocks, and buildings when internet is available. Use
 **Offline / Streets** on the map to switch. Tile failures fall back to bundled
