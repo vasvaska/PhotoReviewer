@@ -28,6 +28,9 @@ scope.removalPendingIds=new Set();vm.createContext(scope);vm.runInContext(block,
   const html=element('photos').innerHTML;
   assert.ok(html.includes('data-select-period='));assert.ok(html.includes('data-select-day="2020-06-15"'));
   assert.ok(html.includes('A very long filename with complete metadata a.mp4'));
+  assert.ok(html.includes('<span class="video-duration">2:05</span>'),'Video cards show their compact duration');
+  assert.equal(vm.runInContext('galleryDuration(3725.4)',scope),'1:02:05');assert.equal(vm.runInContext('galleryDuration("")',scope),'');
+  assert.ok(vm.runInContext('galleryCard({...result.items[0],duration:null})',scope).includes('video-marker no-duration'),'Unknown durations fall back to a plain video marker');
   assert.ok(html.includes('2:05'));assert.ok(html.includes('1920 × 1080'));assert.ok(html.includes('29.97 fps'));assert.ok(html.includes('Camera Model'));
   assert.ok(html.includes('data-remove-item="a"'));assert.ok(html.includes('context-badge'));
   console.log('Gallery unit checks passed');

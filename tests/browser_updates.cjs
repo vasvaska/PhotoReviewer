@@ -75,6 +75,7 @@ const {spawn}=require('node:child_process');const {setTimeout:delay}=require('no
     await click('mapView');
     await evaluate('document.getElementById("media").value="video";document.getElementById("media").dispatchEvent(new Event("change"))');await wait('result.total===1 && !pending');
     assert.equal(await evaluate('result.items[0].media_type'), 'video');assert.ok(await evaluate('Number(result.items[0].duration)>0'),'Video duration is exposed');
+    assert.equal(await evaluate(`(()=>{const m=document.querySelector('.photo-card .video-marker'),d=m?.querySelector('.video-duration'),preview=m?.closest('.card-preview').getBoundingClientRect(),box=m?.getBoundingClientRect(),name=m?.closest('.photo-card').querySelector('.photo-name').getBoundingClientRect();return Boolean(d&&/^\\d+:\\d{2}$/.test(d.textContent)&&getComputedStyle(d).display!=='none'&&parseFloat(getComputedStyle(m).fontSize)>=9&&box.bottom<=preview.bottom&&box.right<=preview.right&&box.bottom<=name.top&&box.width<preview.width/2)})()`),true,'Grid cards show a compact video duration inside the thumbnail corner');
     await reset();
     await evaluate('document.getElementById("pageSize").value="48";document.getElementById("pageSize").dispatchEvent(new Event("change"))');await wait('result.items.length===48 && !pending');
     assert.equal(await evaluate('(()=>{const n=document.querySelector(".photo-name");return getComputedStyle(n).textOverflow!=="ellipsis"&&n.scrollHeight<=n.clientHeight+1})()'),true,'Long filenames wrap without clipping');

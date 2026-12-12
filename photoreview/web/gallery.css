@@ -20,7 +20,7 @@
 .photo-card .badge{white-space:normal;overflow-wrap:anywhere;line-height:1.3}
 .photo-card .context-badge{background:#e6eae3;color:#63715f}
 .photo-card .error-badge{color:#943c27;background:#fce9e1}
-.photo-card .video-marker{position:absolute;left:8px;bottom:7px;color:white;background:#1c2f27cf;border-radius:4px;padding:3px 6px;font-size:11px;font-variant-numeric:tabular-nums}
+.photo-card .video-marker{position:absolute;left:8px;bottom:7px;pointer-events:none;color:white;background:#1c2f27cf;border-radius:4px;padding:3px 6px;font-size:11px;font-variant-numeric:tabular-nums}
 .photo-card .card-removal{position:absolute;right:7px;top:7px;min-height:26px;padding:3px 6px;font-size:10px;line-height:1.3;background:#fffffff2;box-shadow:0 1px 5px #0002;border-color:#d4ddd1}
 .photo-card .card-removal:hover{color:#8d3c28;background:#fff2eb;border-color:#d8a28b}
 .photo-card .photo-check{top:8px;left:8px;padding:4px;z-index:1}
