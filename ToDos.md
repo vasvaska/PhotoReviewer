@@ -11,4 +11,4 @@
 - [x] **Video duration in grid:** Show each video's duration on its grid card, formatted compactly and without obscuring the thumbnail or filename.
 - [ ] **mDNS/local address:** Allow access through a friendly local hostname (for example, `photoreview.local`) in addition to the IP address, with clear startup status and graceful fallback when mDNS is unavailable.
 - [x] **Keyboard map search:** Support a two-step Enter flow: first Enter selects the highlighted search result; second Enter confirms it and moves the map to that location.
-- [ ] **Grid scroll month indicator:** In grid mode, show the month for the media currently in view and update it as the user scrolls.
+- [x] **Grid scroll month indicator:** In grid mode, show the month for the media currently in view and update it as the user scrolls.
