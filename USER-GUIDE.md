@@ -44,6 +44,10 @@ item for full metadata. Clicking empty workspace closes the side preview;
 pictures, the map, controls, and the editor itself remain interactive. Unsaved
 edits require the existing discard choice before the preview closes.
 
+While the view refreshes, **Updating view…** appears at the right of the queue bar
+with a thin progress line under it. Everything stays usable while it shows; newer
+clicks take over from the refresh in progress.
+
 **Show context** displays other items within scope alongside matches. A year,
 day, or period chosen in the timeline narrows both the matches and their context. Solid map
 markers are matches; hollow markers and **Other** thumbnail badges identify context.

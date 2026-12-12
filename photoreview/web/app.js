@@ -17,7 +17,23 @@ let locationGesture;
 let reviewOffset=0;
 const activities=new Map();let activitySequence=0;
 function activity(label){const id=++activitySequence;activities.set(id,label);renderActivity();return ()=>{activities.delete(id);renderActivity();};}
-function renderActivity(){const node=$('requestActivity');node.hidden=!activities.size;node.querySelector('span').textContent=[...activities.values()].at(-1)||'';node.setAttribute('aria-busy',String(!!activities.size));}
+function renderActivity(){
+  const label=[...activities.values()].at(-1)||'',active=activities.size>0,workspace=!$('workspace').hidden;
+  // Outside a library (chooser) a floating notice is used; inside, the inline status below.
+  const node=$('requestActivity');node.hidden=!active||workspace;node.querySelector('span').textContent=label;node.setAttribute('aria-busy',String(active));
+  renderViewStatus(label,active&&workspace);
+}
+// Persistent, non-blocking refresh indicator in the queue bar: shown after a short
+// delay (no flicker on instant refreshes) and kept long enough to be noticed.
+let viewStatusShownAt=0,viewStatusTimer=0;
+function renderViewStatus(label,active){
+  const node=$('viewStatus'),bar=node.closest('.queue-bar'),shown=node.classList.contains('is-active');clearTimeout(viewStatusTimer);
+  for(const id of ['photos','map'])$(id)?.setAttribute('aria-busy',String(active));
+  const show=()=>{node.classList.add('is-active');bar.classList.add('is-updating');viewStatusShownAt=Date.now();};
+  const hide=()=>{node.classList.remove('is-active');bar.classList.remove('is-updating');};
+  if(active){node.querySelector('span').textContent=label;if(!shown)viewStatusTimer=setTimeout(show,120);}
+  else if(shown)viewStatusTimer=setTimeout(hide,Math.max(0,450-(Date.now()-viewStatusShownAt)));
+}
 let draftNotice=null, savingDrafts=0, titleError=false, dismissedNotice='', visibleNotice='', pickedTargets=null;
 
 function notify(text,undo=null,undoId='undoRemoval') {const node=$('toast');node.textContent=text;if(undo){const button=document.createElement('button');button.type='button';button.id=undoId;button.textContent='Undo';button.onclick=()=>navigate(async()=>{node.hidden=true;await undo();},undoId);node.append(button);}node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.hidden=true,undo?8000:3500);}
