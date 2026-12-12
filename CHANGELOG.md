@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Video duration in grid: compact grid cards now show the duration (for example `▶ 2:05`) in the thumbnail's bottom-right corner instead of a bare ▶ icon. Videos with no known duration keep a plain ▶ marker.
 - Media type selection: the media type menu in the filter row now offers All media, Photos (editable stills), Videos, GIFs & animations, and Other formats (RAW, HEIC/AVIF, BMP, MPO…). Choosing a type no longer adds a "Media: …" chip. Items carry a new `media_kind` field, and the server rejects unknown media filter values.
 
+### Fixed
+- Year filters with context: with **Show context** on, the selected year (or day/period) now narrows the context items as well as the matches. Previously context ignored the year and showed the whole scope. The "Other" count, map markers, cluster lists and Shift-range selection follow the same rule.
+
 ## [1.0.0] - 2026-12-08
 
 ### Added

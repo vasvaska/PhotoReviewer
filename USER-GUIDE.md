@@ -44,7 +44,8 @@ item for full metadata. Clicking empty workspace closes the side preview;
 pictures, the map, controls, and the editor itself remain interactive. Unsaved
 edits require the existing discard choice before the preview closes.
 
-**Show context** displays other items within scope alongside matches. Solid map
+**Show context** displays other items within scope alongside matches. A year,
+day, or period chosen in the timeline narrows both the matches and their context. Solid map
 markers are matches; hollow markers and **Other** thumbnail badges identify context.
 **Select matches**, page selection, and rectangle selection include matches only.
 You can explicitly select context items using their checkboxes.
