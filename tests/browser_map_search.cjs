@@ -65,6 +65,20 @@ const {spawn}=require('node:child_process');const {setTimeout:delay}=require('no
     await screenshot('map-address-search-desktop');
     await evaluate('document.querySelector("[data-place-index]").click()');assert.equal(await evaluate('map.getZoom()'),18);
     assert.ok(await evaluate('searchPin.getElement().title.includes("Stephansplatz")'));
+    // Keyboard: Enter searches, arrows highlight, Enter selects, Enter again moves the map.
+    const press=async(key,code,keyCode,text)=>{await call('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode:keyCode,...(text?{text}:{})});await call('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode:keyCode});};
+    await evaluate('placeSearch.close();searchPin?.remove();searchPin=null;map.setView([10,10],5,{animate:false});const i=document.getElementById("placeSearch");i.focus();i.value="Stephansplatz";i.dispatchEvent(new Event("input",{bubbles:true}))');
+    await press('Enter','Enter',13,'\r');await wait('document.querySelectorAll("[data-place-index]").length===2 && !document.getElementById("placeSearchForm").hasAttribute("aria-busy")');
+    assert.ok(await evaluate('document.querySelector("[data-place-index=\'0\']").classList.contains("is-active") && document.activeElement.id==="placeSearch"'),'First result is highlighted and focus stays in the search box');
+    await press('ArrowDown','ArrowDown',40);
+    assert.ok(await evaluate('document.querySelector("[data-place-index=\'1\']").classList.contains("is-active") && document.getElementById("placeSearch").getAttribute("aria-activedescendant")==="place-option-1"'),'Arrow keys move the highlight');
+    await press('Enter','Enter',13,'\r');
+    assert.ok(await evaluate('document.getElementById("placeResults").matches(":popover-open") && document.querySelector("[data-place-index=\'1\']").getAttribute("aria-selected")==="true" && document.querySelector(".place-search-hint")?.textContent.includes("Enter again")'),'First Enter selects the highlighted result');
+    assert.ok(await evaluate('!searchPin && map.getZoom()===5 && Math.abs(map.getCenter().lat-10)<.5'),'Selecting does not move the map yet');
+    const chosenName=await evaluate('document.querySelector("[data-place-index=\'1\']").textContent');
+    await press('Enter','Enter',13,'\r');
+    assert.ok(await evaluate('document.getElementById("placeResults").hidden && Boolean(searchPin) && map.getZoom()>5 && Math.abs(map.getCenter().lat-10)>1'),'Second Enter confirms and moves the map');
+    assert.equal(await evaluate('searchPin.getElement().title'),chosenName);
     await search('Slow');await delay(100);await search('Fast');await wait('document.getElementById("placeResults").innerText.includes("Fast,")');await delay(700);
     assert.equal(await evaluate('document.getElementById("placeResults").innerText.includes("Slow,")'),false,'Old request cannot replace new result');
     await search('Nothing');await wait('document.getElementById("placeResults").innerText.includes("No places found")');
@@ -89,7 +103,7 @@ const {spawn}=require('node:child_process');const {setTimeout:delay}=require('no
     await screenshot('map-address-search-mobile');
     await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);
-    const report={passed:true,searchRequests,previewRequests,checks:['coordinates without network','address lookup and search pin','explicit submit only','search independent of action queue','stale request cancellation','offline and provider failure feedback','dropdown escapes compact map clipping','immediate review loading','205 drafts rendered in batches','mobile no overflow'],screenshots:output};
+    const report={passed:true,searchRequests,previewRequests,checks:['coordinates without network','address lookup and search pin','explicit submit only','two-step keyboard Enter selection','search independent of action queue','stale request cancellation','offline and provider failure feedback','dropdown escapes compact map clipping','immediate review loading','205 drafts rendered in batches','mobile no overflow'],screenshots:output};
     await fs.writeFile(path.join(output,'map-search-browser-results.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));await call('Browser.close');
   }finally{ws?.close();if(chrome?.exitCode===null)chrome.kill();if(server.exitCode===null)server.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
