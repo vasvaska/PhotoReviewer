@@ -10,6 +10,7 @@ from .project import Project, atomic_json, now
 from .scanner import Scanner
 from .analysis import Analyzer
 from .operations import Operations
+from .jobs import JobQueue
 from .place_search import PlaceSearch
 from .video_playback import Playback
 from .runtime import dependencies
@@ -24,6 +25,7 @@ class Application:
         self.analyzer = None
         self.operations = None
         self.lock = threading.RLock()
+        self.jobs = JobQueue(self)
         self.place_search = PlaceSearch(self.state_folder)
         self.playback = Playback()
 
@@ -40,9 +42,14 @@ class Application:
         items = [r for r in self.recent() if r.get("folder") != str(project.folder)]
         atomic_json(self.state_folder / "recent.json", [{"name": project.name, "folder": str(project.folder), "opened": now(), "completed": project.info().get("completed")}, *items][:12])
 
-    def require_idle(self):
+    def require_idle(self, route=None):
+        """Refuse work that is unsafe while a background job runs; `route` may be safe for that job."""
+        if route is not None and self.jobs.allows(route):
+            return
         if any(worker and worker.active for worker in (self.scanner, self.analyzer, self.operations)):
             raise ValueError("Wait for the current operation to finish, or cancel analysis")
+        if route is None and any(e['state'] == 'queued' for e in self.jobs.list()):
+            raise ValueError("Background jobs are queued; cancel them or wait for them to finish")
 
     def require_project(self):
         if self.project is None:
@@ -71,6 +78,7 @@ class Application:
         if self.project:
             self.playback.cancel_project(self.project.id)
             self.project.close()
+        self.jobs.clear()
         self.project = project
         from .library import reconcile_external
         reconcile_external(project)
@@ -87,10 +95,12 @@ class Application:
                 self.playback.cancel_project(self.project.id)
                 self.project.close()
             self.project = None; self.scanner = None; self.analyzer = None; self.operations = None
+            self.jobs.clear()
         return {"closed": True}
 
     def close(self):
         with self.lock:
+            self.jobs.clear()
             self.playback.close()
             if self.analyzer and self.analyzer.active:
                 self.analyzer.cancel()
@@ -107,4 +117,5 @@ class Application:
         return {"project": self.project.info() if self.project else None, "recent": self.recent(),
                 "job": (self.analyzer.status() if self.analyzer and self.analyzer.job_id else self.scanner.status() if self.scanner else None),
                 "operation": self.operations.status() if self.operations else None, "dependencies": dependencies(),
+                "jobs": self.jobs.list() if self.project else [],
                 "version": __version__}
